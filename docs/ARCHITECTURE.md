@@ -1,0 +1,3 @@
+# AIPG architecture
+
+React/Vite provides the browser UI. FastAPI exposes agent, generation, validation, compatibility and simulation endpoints. The protocol engine produces a versioned JSON contract and JSON Schema. The validator checks required fields, schema validity, semantic version, timeout and authentication. The compatibility engine compares sender output fields to receiver input fields. Simulation sends a JSON envelope through HTTPX ASGI transport to a local FastAPI receiver: this is an actual HTTP request over an in-process transport, not a public network call. Supabase schema is provided, but persistent runtime adapters and Auth are not yet wired. LLM mode is explicitly rule-based demo mode until a provider adapter is implemented.
