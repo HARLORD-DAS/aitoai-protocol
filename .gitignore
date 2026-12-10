@@ -8,3 +8,8 @@ __pycache__/
 .pytest_cache/
 .coverage
 .DS_Store
+backend/models/
+*.keras
+*.h5
+*.pkl
+*.joblib

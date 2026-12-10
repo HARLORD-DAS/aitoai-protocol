@@ -1,0 +1,286 @@
+from datetime import datetime, timezone
+from uuid import uuid4
+from fastapi import APIRouter, HTTPException, Query
+
+from app.engines.compatibility_engine import compare_agents
+from app.engines.protocol_generator import generate_protocol
+from app.engines.protocol_validator import validate_protocol
+from app.ml.model_training import train_compatibility_model
+from app.ml.prediction_service import get_ml_status, predict_compatibility
+from app.schemas.models import (
+    AgentCreate,
+    AIGenerateRequest,
+    CompatibilityRequest,
+    GenerateRequest,
+    MLPredictRequest,
+    MLTrainRequest,
+    SimulateRequest,
+    ValidateRequest,
+)
+from app.services.agent_registry import create_agent, get_agent, list_agents
+from app.services.hybrid_engine import run_hybrid_protocol_workflow
+from app.services.llm_service import list_providers, llm_status
+from app.services.repository import (
+    get_last_persistence_warning,
+    list_logs,
+    list_predictions,
+    list_protocols,
+    save_compatibility_prediction,
+    save_ml_training_run,
+    save_protocol_record,
+    save_simulation_log,
+)
+from app.services.simulator import run_simulation
+from app.services.supabase_client import get_supabase_status
+
+router = APIRouter()
+
+
+@router.get("/health")
+async def health(test_connections: bool = Query(default=False)):
+    return {
+        "status": "ok",
+        "service": "AIPG API",
+        "version": "2.0.0",
+        "llm": await llm_status(test_connection=test_connections),
+        "ml": get_ml_status(),
+        "persistence": {
+            **get_supabase_status(test_connection=test_connections),
+            "warning": get_last_persistence_warning(),
+        },
+    }
+
+
+@router.get("/agents")
+def agents():
+    return list_agents()
+
+
+@router.post("/agents")
+def add_agent(body: AgentCreate):
+    return create_agent(body)
+
+
+@router.post("/generate")
+def generate(body: GenerateRequest):
+    try:
+        s = get_agent(body.sender_agent_id)
+        r = get_agent(body.receiver_agent_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    if s["id"] == r["id"]:
+        raise HTTPException(status_code=422, detail="Sender and receiver must differ.")
+
+    p = generate_protocol(s, r, body.requirements, body.communication_method)
+    v = validate_protocol(p)
+    save_protocol_record(
+        {
+            "id": str(uuid4()),
+            "protocol_id": p["protocol_id"],
+            "name": p["name"],
+            "sender_name": s["name"],
+            "receiver_name": r["name"],
+            "version": p["version"],
+            "generation_mode": "rule_based",
+            "validation_status": "valid" if v["valid"] else "invalid",
+            "created_at": p["created_at"],
+            "protocol": p,
+        }
+    )
+    return p
+
+
+@router.post("/ai/generate")
+async def ai_generate(body: AIGenerateRequest):
+    registered = list_agents()
+    if len(registered) < 2:
+        raise HTTPException(
+            status_code=422,
+            detail="At least two registered agents are required to generate a protocol.",
+        )
+
+    try:
+        result = await run_hybrid_protocol_workflow(
+            task_description=body.task_description,
+            agents=registered,
+            sender_id=body.sender_agent_id,
+            receiver_id=body.receiver_agent_id,
+            communication_method=body.communication_method,
+            use_llm=body.use_llm,
+        )
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    protocol = result["protocol"]
+    validation = result["validation"]
+    save_protocol_record(
+        {
+            "id": str(uuid4()),
+            "protocol_id": protocol["protocol_id"],
+            "name": protocol["name"],
+            "sender_name": result["selected_sender"]["name"],
+            "receiver_name": result["selected_receiver"]["name"],
+            "version": protocol["version"],
+            "generation_mode": result["llm_metadata"]["provider"],
+            "explanation": result["explanation"],
+            "missing_information": result["missing_information"],
+            "validation_status": "valid" if validation["valid"] else "invalid",
+            "created_at": protocol["created_at"],
+            "protocol": protocol,
+        }
+    )
+    return result
+
+
+@router.get("/ai/status")
+async def ai_status(test_connection: bool = Query(default=False)):
+    return await llm_status(test_connection=test_connection)
+
+
+@router.get("/ai/providers")
+def ai_providers():
+    return {"providers": list_providers()}
+
+
+@router.post("/validate")
+def validate(body: ValidateRequest):
+    return validate_protocol(body.protocol)
+
+
+@router.post("/compatibility")
+def compatibility(body: CompatibilityRequest):
+    try:
+        s = get_agent(body.sender_agent_id)
+        r = get_agent(body.receiver_agent_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return compare_agents(s, r)
+
+
+@router.post("/ml/predict-compatibility")
+def ml_predict_compatibility(body: MLPredictRequest):
+    try:
+        s = get_agent(body.sender_agent_id)
+        r = get_agent(body.receiver_agent_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    if s["id"] == r["id"]:
+        raise HTTPException(status_code=422, detail="Sender and receiver must differ.")
+
+    prediction = predict_compatibility(
+        sender=s,
+        receiver=r,
+        requirements=body.requirements,
+        communication_method=body.communication_method,
+    )
+    save_compatibility_prediction(
+        {
+            "id": str(uuid4()),
+            "sender_agent_id": s["id"],
+            "receiver_agent_id": r["id"],
+            "sender_name": s["name"],
+            "receiver_name": r["name"],
+            "deterministic_compatible": prediction["deterministic_check"]["compatible"],
+            "ml_model_trained": prediction["model_trained"],
+            "predicted_category": prediction["predicted_category"],
+            "compatibility_probability": prediction["compatibility_probability"],
+            "risk_classification": prediction["risk_classification"],
+            "prediction_source": prediction["prediction_source"],
+            "feature_summary": prediction["features"],
+            "result": prediction,
+            "created_at": datetime.now(timezone.utc).isoformat(),
+        }
+    )
+    return prediction
+
+
+@router.get("/ml/status")
+def ml_status():
+    return get_ml_status()
+
+
+@router.post("/ml/train")
+def ml_train(body: MLTrainRequest):
+    try:
+        report = train_compatibility_model(
+            num_samples=body.num_samples,
+            epochs=body.epochs,
+            test_size=body.test_size,
+            random_state=body.random_state,
+            custom_dataset=body.dataset,
+        )
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Training failed: {exc}") from exc
+
+    save_ml_training_run(report)
+    return report
+
+
+@router.get("/predictions")
+def predictions():
+    return list_predictions()
+
+
+@router.post("/simulate")
+async def simulate(body: SimulateRequest):
+    try:
+        result = await run_simulation(
+            body.sender_agent_id,
+            body.receiver_agent_id,
+            protocol=body.protocol,
+        )
+        s = get_agent(body.sender_agent_id)
+        r = get_agent(body.receiver_agent_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    created_at = datetime.now(timezone.utc).isoformat()
+    save_simulation_log(
+        {
+            "id": result["simulation_id"],
+            "event": "Agent message exchange",
+            "sender_name": s["name"],
+            "receiver_name": r["name"],
+            "status": result["status"],
+            "request_payload": result.get("message"),
+            "response_payload": result.get("response"),
+            "created_at": created_at,
+            "steps": result["steps"],
+        },
+        sender_id=s["id"],
+        receiver_id=r["id"],
+    )
+
+    if result.get("protocol") and not body.protocol:
+        p = result["protocol"]
+        save_protocol_record(
+            {
+                "id": str(uuid4()),
+                "protocol_id": p["protocol_id"],
+                "name": p["name"],
+                "sender_name": s["name"],
+                "receiver_name": r["name"],
+                "version": p["version"],
+                "generation_mode": "simulation_auto",
+                "validation_status": "valid" if result["status"] == "success" else "invalid",
+                "created_at": p["created_at"],
+                "protocol": p,
+            }
+        )
+    return result
+
+
+@router.get("/protocols")
+def protocols():
+    return list_protocols()
+
+
+@router.get("/logs")
+def logs():
+    return list_logs()
