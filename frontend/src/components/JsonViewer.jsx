@@ -1,0 +1,1 @@
+import {download} from "../services/api";export default function JsonViewer({value}){const copy=()=>navigator.clipboard?.writeText(JSON.stringify(value,null,2));return <div className="json"><div className="json-head">JSON <span><button onClick={copy}>Copy</button><button onClick={()=>download(value)}>Download</button></span></div><pre>{JSON.stringify(value,null,2)}</pre></div>}
