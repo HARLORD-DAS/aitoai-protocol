@@ -1,0 +1,1 @@
+{"name":"Research data to report","version":"1.0.0","communication_method":"http_json","message_format":"application/json","timeout_seconds":30,"retry":{"max_attempts":2,"backoff_seconds":1},"authentication":{"required":false,"scheme":"none"}}
