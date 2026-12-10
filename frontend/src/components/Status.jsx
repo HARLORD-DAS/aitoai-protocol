@@ -1,0 +1,1 @@
+export default function Status({ok,children}){return <span className={"status "+(ok===true?"good":ok===false?"bad":"")}>{children}</span>}
