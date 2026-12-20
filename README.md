@@ -16,7 +16,7 @@ AIPG is an authenticated prototype for reviewing fictional banking transactions 
 - Independent Verification: cross-checks the other findings and distinguishes missing evidence from confirmed exceptions.
 
 ## Payment-limit handling
-The included UPI P2P threshold is an illustrative configurable demo rule of ₹1,00,000 per transaction. NEFT, Net Banking and Account-to-Account checks return "Cannot verify" when bank-specific limits or the underlying transfer rail are not provided. This avoids treating channel names as payment rails or inventing a bank's daily limits. Confirm current RBI/NPCI rules and the selected bank's terms before using any real data.
+The included UPI P2P threshold defaults to an illustrative ₹1,00,000 per transaction and can be overridden with `AIPG_DEMO_UPI_P2P_LIMIT` in the backend environment. NEFT, Net Banking and Account-to-Account checks return "Cannot verify" when bank-specific limits or the underlying transfer rail are not provided. This avoids treating channel names as payment rails or inventing a bank's daily limits. Confirm current RBI/NPCI rules and the selected bank's terms before using any real data.
 
 A limit exception is not proof of fraud; a transaction within a limit is not proof of safety. The application does not approve, block or execute payments.
 
