@@ -1,5 +1,6 @@
 """Transaction intelligence demo with explicit, configurable payment-rail checks."""
 from datetime import datetime, timezone
+import os
 from typing import Any
 from uuid import uuid4
 
@@ -52,7 +53,7 @@ def _limit_check(tx: dict[str, Any]) -> dict[str, Any]:
     mode, amount, transfer = tx["payment_mode"], tx["amount"], tx.get("transfer_type", "UNKNOWN")
     # RBI/NPCI baseline rules; institution-specific caps are deliberately configurable.
     if mode == "UPI" and transfer == "P2P":
-        limit = 100000
+        limit = int(os.getenv("AIPG_DEMO_UPI_P2P_LIMIT", "100000"))
         return {"status": "exceeds_limit" if amount > limit else "within_limit", "limit": limit,
                 "basis": "Standard UPI person-to-person per-transaction limit (₹1 lakh).",
                 "note": "Eligible verified merchant categories can have higher limits; this record is marked P2P."}
