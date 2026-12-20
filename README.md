@@ -1,30 +1,38 @@
-# AIPG — AI-Powered Banking Transaction Intelligence
+# AIPG — AI-Powered Banking Transaction Intelligence Platform
 
-AIPG is an authenticated prototype for reviewing fictional banking transactions with four specialist review agents.
+AIPG is an authenticated decision-support prototype for reviewing fictional banking transactions with four specialist review agents and Supabase persistence.
 
 ## User workflow
-1. Sign in through Supabase Auth.
-2. Choose one of 19 amount ranges from ₹1–2 lakh through ₹19–20 lakh.
-3. View a single combined transaction list containing all payment modes.
-4. Validate an individual transaction; only that record is reviewed.
-5. Read the four-agent findings and payment-limit assessment.
+1. Sign in with email and password through Supabase Auth.
+2. View the main dashboard with 19 clickable transaction amount ranges (`₹1–2 lakh` through `₹19–20 lakh`) and transaction counts.
+3. Click any range to open a single combined transaction table displaying all payment modes together (`UPI`, `NEFT`, `Net Banking`, `Account to Account`, `IMPS`, `RTGS`).
+4. Click `Validate` on an individual transaction to execute the four-agent workflow for that record alone.
+5. Inspect the readable validation report (`CLEAR`, `POTENTIALLY SUSPICIOUS`, or `NEEDS REVIEW`), payment-limit assessment, supporting evidence, missing information, and recommended human-review action.
+6. Revisit previously saved validation reports anytime in **Validation History**.
 
-## Agents
-- Transaction Analysis: checks supplied sender, receiver, amount and transaction context.
-- Fraud Detection: identifies supported risk indicators; absent behavioural history is reported as unknown.
-- Banking Rules & Compliance: checks the configured payment-mode rule and identifies missing bank/transfer-rail details.
-- Independent Verification: cross-checks the other findings and distinguishes missing evidence from confirmed exceptions.
+## Four-agent architecture
+1. **Transaction Analysis Agent**: examines transaction amount, sender/receiver context, customer historical baseline, frequency, and missing information.
+2. **Fraud Detection Agent**: checks for evidence-supported splitting clusters, unusual frequency spikes, and behavioural anomalies. Never declares fraud based only on a high transaction amount.
+3. **Banking Rules & Compliance Agent**: identifies payment mode and underlying transfer rail, evaluates configurable RBI/NPCI and bank-specific rules (`banking_rule_configs`) with source and effective date, and returns `Cannot Verify` when bank or rail details are missing.
+4. **Independent Verification Agent**: independently cross-checks Agents 1–3, identifies disagreements, challenges unsupported claims, verifies rule application, and produces the consolidated assessment.
+
+Each agent uses the Gemini API when `GEMINI_API_KEY` is configured and transparently falls back to deterministic rule-based reasoning if Gemini is unavailable or fails.
 
 ## Payment-limit handling
-The included UPI P2P threshold defaults to an illustrative ₹1,00,000 per transaction and can be overridden with `AIPG_DEMO_UPI_P2P_LIMIT` in the backend environment. NEFT, Net Banking and Account-to-Account checks return "Cannot verify" when bank-specific limits or the underlying transfer rail are not provided. This avoids treating channel names as payment rails or inventing a bank's daily limits. Confirm current RBI/NPCI rules and the selected bank's terms before using any real data.
+Rules are stored in the configurable `banking_rule_configs` table (with fallback defaults in `backend/app/services/banking_store.py`), recording rule scope (`rbi_npci` vs `bank_specific`), `rule_source`, `effective_date`, and `rule_version`:
+- **UPI**: Distinguishes `P2P` (standard ₹1,00,000 cap, configurable via `AIPG_DEMO_UPI_P2P_LIMIT` for demos) and `P2M` (higher ₹5,00,000 cap applies only when an eligible merchant category is verified).
+- **NEFT**: RBI does not prescribe a universal upper cap; bank-specific restrictions govern and missing bank caps return `Cannot Verify`.
+- **Net Banking & Account-to-Account**: Treated as channels/destinations rather than standalone rails; evaluated against the resolved underlying rail (`INTERNAL`, `IMPS`, `NEFT`, `RTGS`) or `Cannot Verify` when missing.
+- **IMPS**: Checked against the ₹5,00,000 NPCI cap and configured bank-specific restrictions.
+- **RTGS**: Checked against the ₹2,00,000 RBI minimum threshold and configured bank-specific limits.
 
-A limit exception is not proof of fraud; a transaction within a limit is not proof of safety. The application does not approve, block or execute payments.
+A limit exception is not automatic proof of fraud, and compliance with a limit is not automatic proof of safety. AIPG never approves, rejects, blocks, or executes real banking transactions.
 
-## Technology
-- React + Vite frontend
-- FastAPI backend
-- Supabase Auth for access control
-- Existing protocol/ML modules remain in the repository but are not exposed in the transaction-review UI.
+## Technology stack
+- Frontend: React + Vite (`frontend/`)
+- Backend: Python + FastAPI (`backend/`)
+- Database & Auth: Supabase (`supabase/migrations/`) with Row Level Security
+- AI Reasoning: Gemini API (`GEMINI_API_KEY`, `GEMINI_MODEL`) with deterministic fallback
 
 ## Run locally
 Backend (Python 3.10+):
@@ -34,7 +42,7 @@ py -3 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 Copy-Item .env.example .env
-# Set SUPABASE_URL and SUPABASE_ANON_KEY in backend/.env
+# Set SUPABASE_URL, SUPABASE_ANON_KEY (and optional GEMINI_API_KEY) in backend/.env
 uvicorn app.main:app --reload --port 8000
 ```
 
@@ -43,11 +51,9 @@ Frontend:
 cd frontend
 npm install
 Copy-Item .env.example .env
-# Set VITE_API_URL, VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY
+# Set VITE_API_URL, VITE_SUPABASE_URL, and VITE_SUPABASE_ANON_KEY (never use service_role key in frontend)
 npm run dev
 ```
 
-Create authorized users in Supabase Dashboard → Authentication → Users. Never put a service-role key in frontend variables.
-
-## Data and limitations
-Demo transactions are fictional fixtures held in backend memory and reset on restart. Validation history is not yet persisted to Supabase; use a reviewed migration and user-scoped RLS before enabling persistent transaction history. This is not a production fraud-detection or regulatory-compliance system.
+## Database migrations
+Apply `supabase/migrations/001_banking_transaction_intelligence.sql` and `supabase/migrations/002_seed_demo_transactions_and_rules.sql` to your Supabase project. All validation reports, agent findings, and validation history rows are protected by user-scoped Row Level Security (`auth.uid() = user_id`), and demo records are explicitly separated (`is_demo = true`, `record_scope = 'demo'`).

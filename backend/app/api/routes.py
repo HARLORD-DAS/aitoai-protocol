@@ -1,9 +1,17 @@
 from datetime import datetime, timezone
-from uuid import uuid4
+import re
+from uuid import UUID, uuid4
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from app.api.auth import require_authenticated_user
-from app.services.transaction_intelligence import list_amount_ranges, list_transactions, validate_transaction
+from app.services.transaction_intelligence import (
+    fetch_active_rules,
+    fetch_validation_history,
+    fetch_validation_report_by_id,
+    get_amount_ranges,
+    get_transactions_by_range,
+    run_four_agent_validation,
+)
 from app.engines.compatibility_engine import compare_agents
 from app.engines.protocol_generator import generate_protocol
 from app.engines.protocol_validator import validate_protocol
@@ -288,22 +296,78 @@ def logs():
     return list_logs()
 
 
+_TX_ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]{3,64}$")
+_RANGE_ID_PATTERN = re.compile(r"^\d{1,2}-\d{1,2}$")
+
+
 @router.get("/transactions/ranges")
-def transaction_ranges(user: dict = Depends(require_authenticated_user)):
-    return list_amount_ranges()
+async def transaction_ranges(user: dict = Depends(require_authenticated_user)):
+    return await get_amount_ranges(user_jwt=user.get("access_token"))
 
 
 @router.get("/transactions/ranges/{range_id}")
-def transactions_in_range(range_id: str, user: dict = Depends(require_authenticated_user)):
+async def transactions_in_range(range_id: str, user: dict = Depends(require_authenticated_user)):
+    if not _RANGE_ID_PATTERN.match(range_id):
+        raise HTTPException(status_code=400, detail="Invalid amount range identifier.")
     try:
-        return list_transactions(range_id)
+        return await get_transactions_by_range(range_id, user_jwt=user.get("access_token"))
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
 @router.post("/transactions/{transaction_id}/validate")
 async def validate_demo_transaction(transaction_id: str, user: dict = Depends(require_authenticated_user)):
+    if not _TX_ID_PATTERN.match(transaction_id):
+        raise HTTPException(status_code=400, detail="Invalid transaction identifier.")
     try:
-        return await validate_transaction(transaction_id, user.get("id", "authenticated-demo-user"))
+        return await run_four_agent_validation(
+            transaction_id=transaction_id,
+            user_id=user.get("id", "authenticated-demo-user"),
+            user_jwt=user.get("access_token"),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+@router.get("/transactions/history")
+async def transaction_validation_history(
+    limit: int = Query(default=50, ge=1, le=200),
+    user: dict = Depends(require_authenticated_user),
+):
+    try:
+        return await fetch_validation_history(
+            user_id=user.get("id", "authenticated-demo-user"),
+            user_jwt=user.get("access_token"),
+            limit=limit,
+        )
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+@router.get("/transactions/validations/{report_id}")
+async def get_transaction_validation_report(report_id: str, user: dict = Depends(require_authenticated_user)):
+    try:
+        UUID(report_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="Invalid validation report identifier.") from exc
+    try:
+        report = await fetch_validation_report_by_id(
+            report_id=report_id,
+            user_id=user.get("id", "authenticated-demo-user"),
+            user_jwt=user.get("access_token"),
+        )
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    if not report:
+        raise HTTPException(status_code=404, detail="Validation report not found.")
+    return report
+
+
+@router.get("/transactions/rules")
+async def banking_rules(user: dict = Depends(require_authenticated_user)):
+    rules, source = await fetch_active_rules(user_jwt=user.get("access_token"))
+    return {"rules": rules, "source": source}
