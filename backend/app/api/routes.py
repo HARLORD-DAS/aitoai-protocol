@@ -302,8 +302,8 @@ def transactions_in_range(range_id: str, user: dict = Depends(require_authentica
 
 
 @router.post("/transactions/{transaction_id}/validate")
-def validate_demo_transaction(transaction_id: str, user: dict = Depends(require_authenticated_user)):
+async def validate_demo_transaction(transaction_id: str, user: dict = Depends(require_authenticated_user)):
     try:
-        return validate_transaction(transaction_id, user.get("id", "authenticated-demo-user"))
+        return await validate_transaction(transaction_id, user.get("id", "authenticated-demo-user"))
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
