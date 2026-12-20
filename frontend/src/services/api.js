@@ -1,8 +1,3 @@
-const base = import.meta.env.VITE_API_URL || "http://localhost:8000";
-async function req(path, token) {
-  const response = await fetch(base + path, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` } });
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data.detail || "Transaction analysis failed.");
-  return data;
-}
-export const api = { runTransaction: (runId, token) => req(`/transaction-runs/${runId}`, token) };
+const base=import.meta.env.VITE_API_URL||"http://localhost:8000";
+async function req(path,token){const response=await fetch(base+path,{headers:{Authorization:`Bearer ${token}`}});const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.detail||"Request failed.");return data;}
+export const api={getRanges:token=>req("/transactions/ranges",token),getTransactions:(id,token)=>req(`/transactions/ranges/${id}`,token),validateTransaction:(id,token)=>fetch(base+`/transactions/${id}/validate`,{method:"POST",headers:{Authorization:`Bearer ${token}`}}).then(async r=>{const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.detail||"Validation failed.");return d;})};
