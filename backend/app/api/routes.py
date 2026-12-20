@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 
 from app.api.auth import require_authenticated_user
 from app.services.transaction_review import run_transaction_review
+from app.services.transaction_intelligence import list_amount_ranges, list_transactions, validate_transaction
 from app.engines.compatibility_engine import compare_agents
 from app.engines.protocol_generator import generate_protocol
 from app.engines.protocol_validator import validate_protocol
@@ -286,6 +287,27 @@ def protocols():
 @router.get("/logs")
 def logs():
     return list_logs()
+
+
+@router.get("/transactions/ranges")
+def transaction_ranges(user: dict = Depends(require_authenticated_user)):
+    return list_amount_ranges()
+
+
+@router.get("/transactions/ranges/{range_id}")
+def transactions_in_range(range_id: str, user: dict = Depends(require_authenticated_user)):
+    try:
+        return list_transactions(range_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.post("/transactions/{transaction_id}/validate")
+def validate_demo_transaction(transaction_id: str, user: dict = Depends(require_authenticated_user)):
+    try:
+        return validate_transaction(transaction_id, user.get("id", "authenticated-demo-user"))
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
 @router.post("/transaction-runs/{run_id}")
