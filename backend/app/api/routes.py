@@ -1,7 +1,9 @@
 from datetime import datetime, timezone
 from uuid import uuid4
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 
+from app.api.auth import require_authenticated_user
+from app.services.transaction_review import run_transaction_review
 from app.engines.compatibility_engine import compare_agents
 from app.engines.protocol_generator import generate_protocol
 from app.engines.protocol_validator import validate_protocol
@@ -284,3 +286,12 @@ def protocols():
 @router.get("/logs")
 def logs():
     return list_logs()
+
+
+@router.post("/transaction-runs/{run_id}")
+async def transaction_run(run_id: str, user: dict = Depends(require_authenticated_user)):
+    """Run one of the two prepared transaction demonstrations for an authenticated user."""
+    try:
+        return await run_transaction_review(run_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
