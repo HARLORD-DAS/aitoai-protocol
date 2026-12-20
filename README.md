@@ -1,56 +1,53 @@
-# AIPG — AI-Powered Transaction Intelligence
+# AIPG — AI-Powered Banking Transaction Intelligence
 
-AIPG is a focused, authenticated demonstration of four specialist AI agents reviewing exactly two prepared banking transaction scenarios.
+AIPG is an authenticated prototype for reviewing fictional banking transactions with four specialist review agents.
 
-## User experience
-1. An authorized user signs in through Supabase Auth.
-2. The workspace presents exactly two prepared transaction runs.
-3. The user selects Run 1 (normal demonstration) or Run 2 (suspicious demonstration).
-4. Four specialist agents review the same transaction: Transaction Analysis, Fraud & Risk Detection, Banking Compliance, and Independent Verification.
-5. The user receives a plain-language assessment and a separate list of issues identified.
+## User workflow
+1. Sign in through Supabase Auth.
+2. Choose one of 19 amount ranges from ₹1–2 lakh through ₹19–20 lakh.
+3. View a single combined transaction list containing all payment modes.
+4. Validate an individual transaction; only that record is reviewed.
+5. Read the four-agent findings and payment-limit assessment.
 
-The frontend intentionally does not expose raw JSON, API payloads, agent prompts, developer logs, protocol editors, model graphs, or configuration dashboards.
+## Agents
+- Transaction Analysis: checks supplied sender, receiver, amount and transaction context.
+- Fraud Detection: identifies supported risk indicators; absent behavioural history is reported as unknown.
+- Banking Rules & Compliance: checks the configured payment-mode rule and identifies missing bank/transfer-rail details.
+- Independent Verification: cross-checks the other findings and distinguishes missing evidence from confirmed exceptions.
 
-## Architecture
-- Frontend: React 18 + Vite + Supabase Auth.
-- Backend: FastAPI.
-- AI: Google Gemini when configured; a deterministic fallback is used when Gemini is unavailable.
-- Authentication: Supabase Auth session is checked by the backend against Supabase Auth for every transaction-run request.
-- Existing protocol-generation, validation, compatibility and ML modules are retained in the backend repository but are no longer part of the end-user interface.
+## Payment-limit handling
+The included UPI P2P threshold is an illustrative configurable demo rule of ₹1,00,000 per transaction. NEFT, Net Banking and Account-to-Account checks return "Cannot verify" when bank-specific limits or the underlying transfer rail are not provided. This avoids treating channel names as payment rails or inventing a bank's daily limits. Confirm current RBI/NPCI rules and the selected bank's terms before using any real data.
 
-## Local setup
+A limit exception is not proof of fraud; a transaction within a limit is not proof of safety. The application does not approve, block or execute payments.
 
-### Backend
-Use Python 3.10 or 3.11.
+## Technology
+- React + Vite frontend
+- FastAPI backend
+- Supabase Auth for access control
+- Existing protocol/ML modules remain in the repository but are not exposed in the transaction-review UI.
+
+## Run locally
+Backend (Python 3.10+):
 ```powershell
 cd backend
 py -3 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 Copy-Item .env.example .env
-```
-Set `SUPABASE_URL`, `SUPABASE_ANON_KEY`, and `GEMINI_API_KEY` in `backend/.env`. Gemini is recommended for live AI agent analysis. Set `GEMINI_MODEL=gemini-2.5-flash`.
-Start the API:
-```powershell
+# Set SUPABASE_URL and SUPABASE_ANON_KEY in backend/.env
 uvicorn app.main:app --reload --port 8000
 ```
 
-### Frontend
+Frontend:
 ```powershell
 cd frontend
 npm install
 Copy-Item .env.example .env
-```
-Set `VITE_API_URL=http://localhost:8000`, `VITE_SUPABASE_URL`, and `VITE_SUPABASE_ANON_KEY` in `frontend/.env`.
-Start the UI:
-```powershell
+# Set VITE_API_URL, VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY
 npm run dev
 ```
-Create or authorize users in Supabase Dashboard → Authentication → Users. Never expose a service-role key in the frontend.
 
-## Demonstration limits
-- Run 1 and Run 2 use prepared illustrative transaction facts, not live banking data.
-- The application does not connect to payment rails and cannot authorize, block, or execute payments.
-- Gemini structured responses are parsed internally by the backend; raw responses are never displayed in the UI.
-- If Gemini is not configured or a request fails, deterministic scenario rules are used and the result's engine mode indicates that fallback.
-- This prototype is not a production fraud-detection or regulatory-compliance system.
+Create authorized users in Supabase Dashboard → Authentication → Users. Never put a service-role key in frontend variables.
+
+## Data and limitations
+Demo transactions are fictional fixtures held in backend memory and reset on restart. Validation history is not yet persisted to Supabase; use a reviewed migration and user-scoped RLS before enabling persistent transaction history. This is not a production fraud-detection or regulatory-compliance system.
