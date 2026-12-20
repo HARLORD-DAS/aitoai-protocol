@@ -1,146 +1,95 @@
-import asyncio
 from datetime import datetime, timezone
 from typing import Any
 
-from app.adapters.gemini_adapter import GeminiAdapterError, generate_structured_json
-from app.core.config import get_llm_api_key, get_llm_max_retries, get_llm_model, get_llm_timeout
-
-SCENARIOS: dict[str, dict[str, Any]] = {
-    "run-1": {
-        "run_title": "Run 1", "scenario": "Normal transaction",
-        "transaction": {
-            "transaction_reference": "DEMO-TXN-1001", "amount": 1850.00, "currency": "INR",
-            "merchant": "Regular Grocery Store", "merchant_category": "Groceries",
-            "location": "Coimbatore, India",
-            "account_history": "Merchant category and location are consistent with the account's demonstration profile.",
-            "velocity": "One transaction in the recent activity window.",
-            "authentication": "Successful standard customer authentication.",
-            "account_profile": "Established account; transaction amount is within the illustrative usual spending range."
-        },
-    },
-    "run-2": {
-        "run_title": "Run 2", "scenario": "Suspicious transaction",
-        "transaction": {
-            "transaction_reference": "DEMO-TXN-2002", "amount": 98500.00, "currency": "INR",
-            "merchant": "Unfamiliar Online Electronics Merchant", "merchant_category": "Electronics",
-            "location": "Unfamiliar overseas location",
-            "account_history": "Merchant and location differ from the illustrative account profile.",
-            "velocity": "Several payment attempts in a short period.",
-            "authentication": "Authentication succeeded, but the activity pattern is unusual.",
-            "account_profile": "The amount is substantially above the illustrative usual spending range."
-        },
-    },
-}
-
-AGENTS = [
-    ("Transaction Analysis Agent", "Assess transaction context, amount, merchant, location and account profile."),
-    ("Fraud & Risk Detection Agent", "Identify unusual transaction patterns, velocity, merchant changes and possible fraud indicators."),
-    ("Banking Compliance Agent", "Review the supplied facts for potential policy concerns. Do not invent laws or claim a legal breach without evidence."),
+# Demonstration fixtures only. Replace with a bank-authorized, access-controlled data source.
+CUSTOMERS = [
+ ("Arjun Nair","Karthik Raj","UPI"),
+ ("Meena Krishnan","Rahul Menon","NEFT"),
+ ("Suresh Kumar","Anjali Nair","Net Banking"),
+ ("Ananya Pillai","Vijay Kumar","Account to Account"),
+ ("Nithya Menon","Pranav Iyer","NEFT"),
+ ("Vignesh Raj","Lakshmi Nair","UPI"),
+ ("Akhil Varma","Divya Krishnan","Net Banking"),
+ ("Priya Raman","Hari Menon","Account to Account"),
 ]
+TRANSACTIONS: list[dict[str, Any]] = []
+for band in range(19):
+    lower = 100000 + band * 100000
+    for offset, (sender, receiver, mode) in enumerate(CUSTOMERS[:4]):
+        amount = lower + 10000 + offset * 20000
+        # Use a single ₹1 lakh UPI example at the threshold; higher UPI P2P values expose limit checks.
+        if mode == "UPI" and band == 0:
+            amount = 100000
+        TRANSACTIONS.append({
+            "transaction_id": f"AIPG-{band+1:02d}-{offset+1:02d}",
+            "sender": sender, "receiver": receiver, "amount": amount,
+            "payment_mode": mode, "transfer_type": "P2P" if mode == "UPI" else None,
+            "bank_name": None, "daily_total": None,
+            "range_id": f"range-{band+1:02d}",
+            "created_at": datetime.now(timezone.utc).isoformat(),
+        })
 
-def _fallback(agent_name: str, scenario_id: str) -> dict[str, Any]:
-    suspicious = scenario_id == "run-2"
-    if agent_name == "Transaction Analysis Agent":
-        return {
-            "summary": "Transaction details are consistent with the prepared normal demonstration scenario." if not suspicious else "The transaction differs from the illustrative account profile in amount, merchant and location.",
-            "findings": [] if not suspicious else [{"title": "Unusual transaction context", "explanation": "The amount and merchant/location context differ from the illustrative account profile.", "severity": "high"}],
-            "assessment": "No major inconsistency identified in this demonstration." if not suspicious else "Further review is recommended.",
-            "recommended_action": "Proceed with routine monitoring in this demonstration." if not suspicious else "Refer for manual review in this demonstration; this is not a real payment decision.",
-        }
-    if agent_name == "Fraud & Risk Detection Agent":
-        return {
-            "summary": "No unusual velocity or profile mismatch is present in the prepared normal scenario." if not suspicious else "Multiple risk indicators are present: unusually high amount, unfamiliar merchant/location and repeated attempts.",
-            "findings": [] if not suspicious else [{"title": "Unusual amount and activity pattern", "explanation": "The amount is above the illustrative usual range and several attempts occurred in a short period.", "severity": "high"}],
-            "assessment": "Low apparent risk in this prepared scenario." if not suspicious else "Elevated risk indicators warrant investigation.",
-            "recommended_action": "Continue routine monitoring." if not suspicious else "Verify the customer and investigate the attempts before any real-world action.",
-        }
-    return {
-        "summary": "The supplied facts do not identify a specific concern in the normal demonstration." if not suspicious else "The facts warrant a policy review, but do not by themselves establish a legal or regulatory violation.",
-        "findings": [] if not suspicious else [{"title": "Policy review recommended", "explanation": "Review the unusual cross-border and high-value activity against the institution's own rules.", "severity": "medium"}],
-        "assessment": "No specific compliance issue established from the supplied facts." if not suspicious else "Potential policy concern; no legal breach is concluded.",
-        "recommended_action": "Apply ordinary account controls." if not suspicious else "Refer to the institution's compliance process for review.",
-    }
+RANGES = [{"id": f"range-{i+1:02d}", "label": f"₹{i+1}–{i+2} lakh",
+           "min_amount": 100000+i*100000, "max_amount": 200000+i*100000,
+           "transaction_count": 4} for i in range(19)]
 
-async def _run_agent(agent_name: str, responsibility: str, facts: dict[str, Any], scenario_id: str) -> dict[str, Any]:
-    api_key = get_llm_api_key()
-    if not api_key:
-        result = _fallback(agent_name, scenario_id)
-        return {"name": agent_name, "summary": result["summary"], "findings": result["findings"], "assessment": result["assessment"], "recommended_action": result["recommended_action"], "engine": "rules_fallback"}
-    system = (
-        "You are one specialist in a banking transaction review demonstration. Analyse only supplied facts. "
-        "Do not claim certainty of fraud, invent missing facts, or cite laws unless supplied. "
-        "Return one JSON object with summary (short string), findings (array of objects with title, explanation, severity: low/medium/high), "
-        "assessment (short string), recommended_action (short string). Use an empty findings array when no issue is supported."
-    )
-    prompt = f"Role: {agent_name}. Responsibility: {responsibility}\nFacts to review:\n{facts}"
-    try:
-        result = await generate_structured_json(
-            prompt=prompt, system_instruction=system, api_key=api_key, model=get_llm_model(),
-            timeout=get_llm_timeout(), max_retries=get_llm_max_retries()
-        )
-        findings = result.get("findings") if isinstance(result.get("findings"), list) else []
-        return {
-            "name": agent_name, "summary": str(result.get("summary") or "Review completed."),
-            "findings": findings, "assessment": str(result.get("assessment") or "Assessment unavailable."),
-            "recommended_action": str(result.get("recommended_action") or "Refer for human review."),
-            "engine": "gemini",
-        }
-    except GeminiAdapterError:
-        fallback = _fallback(agent_name, scenario_id)
-        return {"name": agent_name, "summary": fallback["summary"], "findings": fallback["findings"], "assessment": fallback["assessment"], "recommended_action": fallback["recommended_action"], "engine": "rules_fallback"}
+def list_ranges():
+    return RANGES
 
-async def run_transaction_review(scenario_id: str) -> dict[str, Any]:
-    if scenario_id not in SCENARIOS:
-        raise KeyError("Only Run 1 and Run 2 are available.")
-    scenario = SCENARIOS[scenario_id]
-    transaction = scenario["transaction"]
-    first_three = await asyncio.gather(*[
-        _run_agent(name, role, transaction, scenario_id) for name, role in AGENTS
-    ])
-    verification_facts = {
-        "transaction": transaction,
-        "prior_agent_reviews": [
-            {"agent": item["name"], "summary": item["summary"], "findings": item["findings"], "assessment": item["assessment"]}
-            for item in first_three
-        ],
-    }
-    verification = await _run_agent(
-        "Independent Verification Agent",
-        "Cross-check the three specialist reviews. Identify unsupported claims and verify that findings are grounded in transaction facts.",
-        verification_facts, scenario_id
-    )
-    agents = first_three + [verification]
-    issues = []
-    for agent in agents:
-        for finding in agent["findings"]:
-            if isinstance(finding, dict):
-                issues.append({
-                    "title": str(finding.get("title") or "Observation"),
-                    "explanation": str(finding.get("explanation") or ""),
-                    "severity": str(finding.get("severity") or "medium").lower(),
-                })
-    requires_review = any(item["severity"] in ("high", "medium") for item in issues)
-    if requires_review:
-        outcome = "review_required"
-        clear = {
-            "title": "Potential issues require review",
-            "explanation": "The agents identified patterns that warrant human review. These indicators are not proof of fraud.",
-            "details": "Review the unusual transaction context and the individual findings before deciding on any real-world action.",
-            "recommended_action": "Refer the transaction for human verification and follow the institution's established review process.",
-        }
+def list_transactions(range_id: str):
+    if range_id not in {r["id"] for r in RANGES}:
+        raise KeyError("Amount range not found.")
+    return [{k:v for k,v in t.items() if k not in ("range_id","daily_total")} for t in TRANSACTIONS if t["range_id"] == range_id]
+
+def _limit_check(tx: dict[str, Any]) -> dict[str, Any]:
+    mode = tx["payment_mode"]
+    amount = float(tx["amount"])
+    if mode == "UPI":
+        if tx.get("transfer_type") != "P2P":
+            return {"status":"cannot_verify","status_label":"Cannot verify","explanation":"UPI transfer category is missing. P2P and eligible merchant payments can have different limits.","rule_source":"Illustrative UPI P2P rule"}
+        limit = 100000
+        if amount > limit:
+            return {"status":"exceeds_limit","status_label":"Exceeds illustrative limit","limit":limit,"explanation":"The demo UPI P2P amount is above the configured ₹1,00,000 per-transaction example. Confirm the customer's bank and current applicable rules.","rule_source":"Configurable demo rule; verify current NPCI and bank terms"}
+        return {"status":"within_limit","status_label":"Within illustrative limit","limit":limit,"explanation":"The amount is at or below the configured ₹1,00,000 UPI P2P demo threshold. This does not establish that the transaction is safe.","rule_source":"Configurable demo rule; verify current NPCI and bank terms"}
+    if mode == "NEFT":
+        return {"status":"cannot_verify","status_label":"Bank limit not supplied","explanation":"RBI does not prescribe a general maximum NEFT amount, but the bank may set channel, account or daily limits. No bank profile or daily total was supplied.","rule_source":"RBI NEFT framework; bank-specific limits unavailable"}
+    if mode == "Net Banking":
+        return {"status":"cannot_verify","status_label":"Underlying rail unknown","explanation":"Net banking is a channel, not a single transfer rail. Identify whether the transfer uses IMPS, NEFT, RTGS or an internal transfer and load the bank's configured limits.","rule_source":"Bank/channel configuration required"}
+    return {"status":"cannot_verify","status_label":"Transfer rail unknown","explanation":"Account-to-account describes a destination, not the payment rail. Identify internal transfer, IMPS, NEFT or RTGS before applying a limit.","rule_source":"Transfer-rail and bank configuration required"}
+
+def _agents(tx: dict[str, Any], compliance: dict[str, Any]):
+    amount = float(tx["amount"])
+    limit_issue = compliance["status"] == "exceeds_limit"
+    unknown = compliance["status"] == "cannot_verify"
+    analysis = {"name":"Transaction Analysis Agent","summary":f"Reviewed sender, receiver, amount ₹{amount:,.0f} and {tx['payment_mode']} transaction context."}
+    fraud_findings = []
+    if limit_issue:
+        fraud_findings.append({"title":"Payment limit exception","explanation":"The amount exceeds the configured illustrative UPI P2P transaction threshold. A limit exception is not proof of fraud.","severity":"medium"})
+    fraud = {"name":"Fraud Detection Agent","summary":"No behavioural history or velocity data was supplied; fraud risk cannot be established from this single demo record.","findings":fraud_findings}
+    comp = {"name":"Banking Rules & Compliance Agent","summary":compliance["explanation"],"findings":[{"title":compliance["status_label"],"explanation":compliance["explanation"],"severity":"medium" if limit_issue else "low"}] if limit_issue else []}
+    verification = {"name":"Independent Verification Agent","summary":"Cross-checked the findings against the supplied transaction fields. Missing bank, daily-limit and transfer-rail data remain unknown." if unknown else "Cross-checked the amount and payment-mode rule; the compliance exception is not treated as proof of fraud."}
+    return [analysis,fraud,comp,verification]
+
+def validate_transaction(transaction_id: str):
+    tx = next((item for item in TRANSACTIONS if item["transaction_id"] == transaction_id), None)
+    if tx is None:
+        raise KeyError("Transaction not found.")
+    compliance = _limit_check(tx)
+    agents = _agents(tx, compliance)
+    findings = [f for agent in agents for f in agent.get("findings",[])]
+    if compliance["status"] == "exceeds_limit":
+        outcome, summary = "needs_review", "A payment-limit exception requires human review."
+        action = "Verify the transfer category, bank-specific limits and transaction details before taking any action."
+    elif compliance["status"] == "cannot_verify":
+        outcome, summary = "needs_review", "The payment limit cannot be fully verified with the supplied information."
+        action = "Obtain the bank, underlying transfer rail and relevant daily totals before concluding compliance."
     else:
-        outcome = "clear"
-        clear = {
-            "title": "No major issues identified",
-            "explanation": "The four-agent review did not identify a material concern in this prepared demonstration transaction.",
-            "details": "The supplied facts appear consistent within the limits of this demonstration scenario.",
-            "recommended_action": "Continue routine monitoring. This is a demonstration result, not a payment authorization.",
-        }
+        outcome, summary = "clear", "No configured payment-limit exception was identified in this demo check."
+        action = "Continue ordinary monitoring; being within a limit is not proof that a transaction is safe."
     return {
-        "run_id": scenario_id, "run_title": scenario["run_title"], "scenario": scenario["scenario"],
-        "outcome": outcome, "clear_outcome": clear, "issues": issues,
-        "agents": [{"name": item["name"], "summary": item["summary"]} for item in agents],
-        "engine_mode": "gemini" if all(item["engine"] == "gemini" for item in agents) else "mixed_or_rules_fallback",
-        "completed_at": datetime.now(timezone.utc).isoformat(),
-        "disclaimer": "AIPG is a demonstration and decision-support prototype. The scenarios and outputs are not connected to a bank, do not move money, and must not be used as the sole basis for a real financial decision.",
+        "transaction":{"transaction_id":tx["transaction_id"],"sender":tx["sender"],"receiver":tx["receiver"],"amount":tx["amount"],"payment_mode":tx["payment_mode"]},
+        "outcome":outcome,"summary":summary,"recommended_action":action,
+        "compliance":compliance,"findings":findings,"agents":agents,
+        "completed_at":datetime.now(timezone.utc).isoformat(),
+        "disclaimer":"Illustrative decision-support output using fictional records and configurable demo rules. It is not a bank determination, legal compliance opinion or proof of fraud. Do not use it to approve or block real payments."
     }
