@@ -156,8 +156,8 @@ select {
   position: relative;
   overflow: hidden;
   display: flex;
-  align-items: center;
-  padding: 52px;
+  align-items: flex-start;
+  padding: 48px;
   color: var(--white);
 }
 
@@ -166,93 +166,42 @@ select {
   inset: 0;
   background-size: cover;
   background-position: center;
-  transform: scale(1.02);
 }
 
 .auth-showcase-overlay {
   position: absolute;
   inset: 0;
   background: linear-gradient(
-    145deg,
-    rgba(7, 21, 41, 0.92) 0%,
-    rgba(16, 42, 76, 0.78) 55%,
-    rgba(11, 31, 58, 0.88) 100%
+    180deg,
+    rgba(7, 21, 41, 0.78) 0%,
+    rgba(11, 31, 58, 0.44) 48%,
+    rgba(7, 21, 41, 0.68) 100%
   );
 }
 
 .auth-showcase-content {
   position: relative;
   z-index: 1;
-  max-width: 560px;
-  display: grid;
-  gap: 28px;
 }
 
 .auth-brand-header {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 16px;
-}
-
-.auth-eyebrow {
-  margin: 0 0 4px;
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 1.5px;
-  color: var(--orange-500);
+  gap: 14px;
+  padding: 12px 18px;
+  border-radius: 16px;
+  background: rgba(7, 21, 41, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  backdrop-filter: blur(10px);
 }
 
 .auth-brand-header h2 {
   margin: 0;
   font-family: "Manrope", sans-serif;
-  font-size: 24px;
-  letter-spacing: 0.4px;
-}
-
-.auth-hero-copy h1 {
-  margin: 0 0 12px;
-  font-family: "Manrope", sans-serif;
-  font-size: 34px;
-  line-height: 1.2;
-}
-
-.auth-hero-copy p {
-  margin: 0;
-  color: #cbd5e1;
-  font-size: 14.5px;
-  line-height: 1.65;
-}
-
-.auth-pillars {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-}
-
-.auth-pillar {
-  display: flex;
-  align-items: center;
-  gap: 11px;
-  padding: 13px 14px;
-  border-radius: 14px;
-  background: rgba(255, 255, 255, 0.1);
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  backdrop-filter: blur(8px);
-}
-
-.auth-pillar strong,
-.auth-pillar span {
-  display: block;
-}
-
-.auth-pillar strong {
-  font-size: 13px;
-}
-
-.auth-pillar span {
-  font-size: 11px;
-  color: #cbd5e1;
-  margin-top: 2px;
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: 0.6px;
+  color: var(--white);
 }
 
 .auth-panel {
@@ -278,11 +227,12 @@ select {
   margin-bottom: 20px;
 }
 
-.auth-subbrand {
-  display: block;
-  font-size: 12px;
-  color: var(--grey-500);
-  font-weight: 600;
+.auth-card-bank-name {
+  font-family: "Manrope", sans-serif;
+  font-size: 16px;
+  font-weight: 800;
+  letter-spacing: 0.5px;
+  color: var(--navy-900);
 }
 
 .auth-card h1 {

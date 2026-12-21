@@ -2,7 +2,6 @@ import { useState } from "react";
 import { ArrowRight, CheckCircle2, Eye, EyeOff, Info, LockKeyhole, Mail, ShieldCheck } from "lucide-react";
 import { supabase } from "../lib/supabase";
 import { BrandLogo } from "./BrandLogo";
-import { Icon3D } from "./Icons3D";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -193,49 +192,7 @@ export function AuthPages({ sessionNotice, initialMode = "login", recoveryMode =
         <div className="auth-showcase-content">
           <div className="auth-brand-header">
             <BrandLogo size="lg" surface="navy" />
-            <div>
-              <p className="auth-eyebrow">OFFICIAL TRANSACTION INTELLIGENCE PLATFORM</p>
-              <h2>NATIONAL INDIAN BANK</h2>
-            </div>
-          </div>
-
-          <div className="auth-hero-copy">
-            <h1>Four-Agent AI Banking Transaction Intelligence</h1>
-            <p>
-              Verify payment-mode limits across RBI/NPCI and configurable bank policies, inspect
-              evidence-backed fraud indicators, and review consolidated independent verification reports.
-            </p>
-          </div>
-
-          <div className="auth-pillars">
-            <div className="auth-pillar">
-              <Icon3D name="analysis" size={28} />
-              <div>
-                <strong>Transaction Analysis</strong>
-                <span>History, baseline & context review</span>
-              </div>
-            </div>
-            <div className="auth-pillar">
-              <Icon3D name="fraud" size={28} />
-              <div>
-                <strong>Fraud Detection</strong>
-                <span>Splitting & velocity indicator checks</span>
-              </div>
-            </div>
-            <div className="auth-pillar">
-              <Icon3D name="compliance" size={28} />
-              <div>
-                <strong>Banking Compliance</strong>
-                <span>UPI, NEFT, IMPS, RTGS rail limits</span>
-              </div>
-            </div>
-            <div className="auth-pillar">
-              <Icon3D name="verification" size={28} />
-              <div>
-                <strong>Independent Verification</strong>
-                <span>Cross-checked final determination</span>
-              </div>
-            </div>
+            <h2>NATIONAL INDIAN BANK</h2>
           </div>
         </div>
       </section>
@@ -244,10 +201,7 @@ export function AuthPages({ sessionNotice, initialMode = "login", recoveryMode =
         <div className="auth-card">
           <div className="auth-card-logo">
             <BrandLogo size="md" surface="navy" />
-            <div>
-              <span className="eyebrow">NATIONAL INDIAN BANK</span>
-              <span className="auth-subbrand">Transaction Intelligence Portal</span>
-            </div>
+            <span className="auth-card-bank-name">NATIONAL INDIAN BANK</span>
           </div>
 
           {mode === "login" && (
