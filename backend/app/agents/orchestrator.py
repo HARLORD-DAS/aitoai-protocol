@@ -1,4 +1,4 @@
-"""Orchestrator for AIPG 4-Agent Transaction Validation Workflow."""
+"""Orchestrator for National Indian Bank 4-Agent Transaction Validation Workflow."""
 from __future__ import annotations
 
 import asyncio
@@ -14,6 +14,7 @@ from app.services.banking_store import (
     fetch_active_rules,
     fetch_demo_transactions,
     fetch_transaction_context,
+    fetch_validation_history,
     persist_validation_report,
 )
 
@@ -56,6 +57,49 @@ async def get_transactions_by_range(range_id: str, user_jwt: str | None = None) 
     high = high_band * 100000
     transactions, _ = await fetch_demo_transactions(user_jwt)
     return [t for t in transactions if low <= float(t["amount"]) < high]
+
+
+async def get_all_transactions(user_jwt: str | None = None) -> list[dict[str, Any]]:
+    transactions, _ = await fetch_demo_transactions(user_jwt)
+    return transactions
+
+
+async def get_reports_summary(user_id: str, user_jwt: str | None = None) -> dict[str, Any]:
+    history = await fetch_validation_history(user_id=user_id, user_jwt=user_jwt, limit=200)
+    total = len(history)
+    outcomes = {"CLEAR": 0, "POTENTIALLY SUSPICIOUS": 0, "NEEDS REVIEW": 0}
+    by_mode: dict[str, dict[str, Any]] = {}
+    for item in history:
+        out = item.get("outcome", "NEEDS REVIEW")
+        if out in outcomes:
+            outcomes[out] += 1
+        mode = item.get("payment_mode") or "Unknown"
+        bucket = by_mode.setdefault(
+            mode,
+            {
+                "payment_mode": mode,
+                "total": 0,
+                "clear": 0,
+                "potentially_suspicious": 0,
+                "needs_review": 0,
+                "total_amount": 0.0,
+            },
+        )
+        bucket["total"] += 1
+        bucket["total_amount"] += float(item.get("amount") or 0.0)
+        if out == "CLEAR":
+            bucket["clear"] += 1
+        elif out == "POTENTIALLY SUSPICIOUS":
+            bucket["potentially_suspicious"] += 1
+        else:
+            bucket["needs_review"] += 1
+
+    return {
+        "total_validations": total,
+        "outcomes": outcomes,
+        "by_payment_mode": sorted(by_mode.values(), key=lambda x: x["total"], reverse=True),
+        "recent_reports": history[:15],
+    }
 
 
 async def run_four_agent_validation(
@@ -121,8 +165,8 @@ async def run_four_agent_validation(
             "agents": all_agents,
             "validated_at": validated_at,
             "disclaimer": (
-                "Fictional demonstration records and configurable rules only. AIPG is a decision-support prototype "
-                "and never approves, rejects, blocks, or executes real banking transactions."
+                "Fictional demonstration records and configurable rules only. National Indian Bank Transaction Intelligence "
+                "is a decision-support prototype and never approves, rejects, blocks, or executes real banking transactions."
             ),
         }
 

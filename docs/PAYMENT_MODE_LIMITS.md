@@ -1,6 +1,6 @@
-# Payment-mode limit rules in AIPG
+# Payment-mode limit rules in National Indian Bank
 
-AIPG evaluates compliance by **underlying payment rail** rather than treating access channels or destinations as uniform limits. Rules are stored in the configurable `banking_rule_configs` table with `rule_scope` (`rbi_npci` vs `bank_specific`), `rule_source`, `effective_date`, and `rule_version`.
+National Indian Bank evaluates compliance by **underlying payment rail** rather than treating access channels or destinations as uniform limits. Rules are stored in the configurable `banking_rule_configs` and `banking_rule_versions` tables with `rule_scope` (`rbi_npci` vs `bank_specific`), `rule_source`, `effective_date`, and `rule_version`.
 
 | Mode | Rule handling | Missing-data behaviour |
 |---|---|---|

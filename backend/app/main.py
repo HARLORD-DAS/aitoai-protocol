@@ -8,7 +8,7 @@ from app.services.communication_engine import receiver_app
 
 seed_examples()
 
-app = FastAPI(title="AI-to-AI Protocol Generator API", version="2.0.0")
+app = FastAPI(title="National Indian Bank — Transaction Intelligence API", version="2.0.0")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=CORS_ORIGINS,

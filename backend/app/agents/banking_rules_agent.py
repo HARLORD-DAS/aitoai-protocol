@@ -83,7 +83,7 @@ def evaluate_payment_rules(tx: dict[str, Any], rules: list[dict[str, Any]]) -> d
     if resolved_rail in {"UPI_P2P", "UPI_P2M"}:
         if resolved_rail == "UPI_P2P":
             rule = _find_rule(rules, rail="UPI_P2P", scope="rbi_npci") or {}
-            env_override = os.getenv("AIPG_DEMO_UPI_P2P_LIMIT")
+            env_override = os.getenv("NIB_DEMO_UPI_P2P_LIMIT") or os.getenv("AIPG_DEMO_UPI_P2P_LIMIT")
             max_cap = float(env_override) if env_override else float(rule.get("max_amount") or 100000.0)
             daily_cap = tx_bank_daily if tx_bank_daily is not None else (float(rule["daily_limit"]) if rule.get("daily_limit") else max_cap)
             exceeds_single = amount > max_cap
