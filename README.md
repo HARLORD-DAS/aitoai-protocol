@@ -1,14 +1,14 @@
-# AIPG — AI-Powered Banking Transaction Intelligence Platform
+# NATIONAL INDIAN BANK — AI-Powered Banking Transaction Intelligence Platform
 
-AIPG is an authenticated decision-support prototype for reviewing fictional banking transactions with four specialist review agents and Supabase persistence.
+NATIONAL INDIAN BANK Transaction Intelligence is an authenticated decision-support prototype for reviewing fictional banking transactions with four specialist review agents and Supabase persistence.
 
 ## User workflow
-1. Sign in with email and password through Supabase Auth.
+1. Create an account or sign in with email and password through Supabase Auth (with password recovery and email verification support).
 2. View the main dashboard with 19 clickable transaction amount ranges (`₹1–2 lakh` through `₹19–20 lakh`) and transaction counts.
 3. Click any range to open a single combined transaction table displaying all payment modes together (`UPI`, `NEFT`, `Net Banking`, `Account to Account`, `IMPS`, `RTGS`).
 4. Click `Validate` on an individual transaction to execute the four-agent workflow for that record alone.
 5. Inspect the readable validation report (`CLEAR`, `POTENTIALLY SUSPICIOUS`, or `NEEDS REVIEW`), payment-limit assessment, supporting evidence, missing information, and recommended human-review action.
-6. Revisit previously saved validation reports anytime in **Validation History**.
+6. Revisit previously saved validation reports anytime in **Validation History** and review summaries in **Reports**.
 
 ## Four-agent architecture
 1. **Transaction Analysis Agent**: examines transaction amount, sender/receiver context, customer historical baseline, frequency, and missing information.
@@ -26,7 +26,7 @@ Rules are stored in the configurable `banking_rule_configs` table (with fallback
 - **IMPS**: Checked against the ₹5,00,000 NPCI cap and configured bank-specific restrictions.
 - **RTGS**: Checked against the ₹2,00,000 RBI minimum threshold and configured bank-specific limits.
 
-A limit exception is not automatic proof of fraud, and compliance with a limit is not automatic proof of safety. AIPG never approves, rejects, blocks, or executes real banking transactions.
+A limit exception is not automatic proof of fraud, and compliance with a limit is not automatic proof of safety. National Indian Bank Transaction Intelligence never approves, rejects, blocks, or executes real banking transactions.
 
 ## Technology stack
 - Frontend: React + Vite (`frontend/`)
@@ -56,4 +56,4 @@ npm run dev
 ```
 
 ## Database migrations
-Apply `supabase/migrations/001_banking_transaction_intelligence.sql` and `supabase/migrations/002_seed_demo_transactions_and_rules.sql` to your Supabase project. All validation reports, agent findings, and validation history rows are protected by user-scoped Row Level Security (`auth.uid() = user_id`), and demo records are explicitly separated (`is_demo = true`, `record_scope = 'demo'`).
+Apply `supabase/migrations/001_banking_transaction_intelligence.sql`, `supabase/migrations/002_seed_demo_transactions_and_rules.sql`, and `supabase/migrations/003_national_indian_bank_enhancements.sql` to your Supabase project. All validation reports, agent findings, and validation history rows are protected by user-scoped Row Level Security (`auth.uid() = user_id`), and demo records are explicitly separated (`is_demo = true`, `record_scope = 'demo'`).

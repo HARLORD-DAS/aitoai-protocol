@@ -1,4 +1,4 @@
-"""Supabase PostgREST persistence and demo fixture fallback for AIPG Transaction Intelligence."""
+"""Supabase PostgREST persistence and demo fixture fallback for National Indian Bank Transaction Intelligence."""
 from __future__ import annotations
 
 from datetime import datetime, timezone
@@ -15,6 +15,17 @@ logger = logging.getLogger(__name__)
 # In-memory fallback store used ONLY when Supabase is not configured (e.g. offline unit tests).
 _FALLBACK_REPORTS: dict[str, dict[str, Any]] = {}
 _FALLBACK_HISTORY: dict[str, list[dict[str, Any]]] = {}
+
+DEFAULT_RULE_VERSIONS: list[dict[str, Any]] = [
+    {
+        "version_code": "2026.1",
+        "title": "National Indian Bank — RBI / NPCI & Demo Bank Ruleset v2026.1",
+        "summary": "Baseline RBI/NPCI guidelines for UPI P2P/P2M, NEFT, IMPS, and RTGS alongside configurable illustrative bank-specific limits.",
+        "effective_from": "2026-01-01",
+        "effective_to": None,
+        "is_current": True,
+    }
+]
 
 DEFAULT_BANKING_RULES: list[dict[str, Any]] = [
     {
@@ -381,6 +392,64 @@ async def fetch_active_rules(user_jwt: str | None = None) -> tuple[list[dict[str
         except Exception as exc:
             logger.warning("Falling back to default banking rules due to Supabase error: %s", exc)
     return [dict(r) for r in DEFAULT_BANKING_RULES], "local_fixture"
+
+
+async def fetch_rule_versions(user_jwt: str | None = None) -> tuple[list[dict[str, Any]], str]:
+    headers = _supabase_rest_headers(user_jwt)
+    if headers and user_jwt:
+        try:
+            async with httpx.AsyncClient(timeout=10) as client:
+                resp = await client.get(
+                    _rest_url("banking_rule_versions"),
+                    headers=headers,
+                    params={"order": "effective_from.desc"},
+                )
+            if resp.status_code == 200:
+                rows = resp.json()
+                if rows:
+                    return rows, "supabase"
+        except Exception as exc:
+            logger.warning("Falling back to default rule versions: %s", exc)
+    return [dict(v) for v in DEFAULT_RULE_VERSIONS], "local_fixture"
+
+
+async def fetch_user_profile(
+    *,
+    user_id: str,
+    email: str,
+    user_metadata: dict[str, Any] | None = None,
+    user_jwt: str | None = None,
+) -> dict[str, Any]:
+    meta = user_metadata or {}
+    fallback_name = str(meta.get("full_name") or "").strip()
+    profile: dict[str, Any] = {
+        "id": user_id,
+        "email": email,
+        "full_name": fallback_name or (email.split("@")[0] if email else "Analyst"),
+        "role_name": "operator",
+        "department": "Banking Operations",
+        "source": "auth_metadata",
+    }
+    headers = _supabase_rest_headers(user_jwt)
+    if headers and user_jwt and user_id:
+        try:
+            async with httpx.AsyncClient(timeout=8) as client:
+                resp = await client.get(
+                    _rest_url("aipg_profiles"),
+                    headers=headers,
+                    params={"id": f"eq.{user_id}", "select": "id,email,full_name,role_name,department,is_active"},
+                )
+            if resp.status_code == 200:
+                rows = resp.json()
+                if rows:
+                    row = rows[0]
+                    profile["full_name"] = row.get("full_name") or profile["full_name"]
+                    profile["role_name"] = row.get("role_name") or profile["role_name"]
+                    profile["department"] = row.get("department") or profile["department"]
+                    profile["source"] = "supabase"
+        except Exception as exc:
+            logger.warning("Unable to load profile from Supabase: %s", exc)
+    return profile
 
 
 async def fetch_demo_transactions(user_jwt: str | None = None) -> tuple[list[dict[str, Any]], str]:

@@ -204,5 +204,44 @@ def test_gemini_success_and_fallback_plus_history_isolation(monkeypatch):
     outage_data = outage_resp.json()
     assert outage_data["engine_mode"] == "deterministic_fallback"
     assert all(a["engine"] == "deterministic_fallback" for a in outage_data["agents"])
+    assert "National Indian Bank" in outage_data["disclaimer"]
+
+    app.dependency_overrides.clear()
+
+
+def test_profile_all_transactions_rules_versions_and_reports_summary(monkeypatch):
+    app.dependency_overrides.clear()
+    client = TestClient(app)
+
+    assert client.get("/auth/profile").status_code == 401
+    assert client.get("/transactions").status_code == 401
+    assert client.get("/transactions/reports-summary").status_code == 401
+    assert client.get("/transactions/rules").status_code == 401
+
+    health = client.get("/health").json()
+    assert health["service"] == "National Indian Bank API"
+
+    _mock_auth_user(monkeypatch, user_id="user-nib", email="meena.krishnan@nib.in")
+
+    prof = client.get("/auth/profile").json()
+    assert prof["email"] == "meena.krishnan@nib.in"
+    assert prof["full_name"]
+
+    all_tx = client.get("/transactions").json()
+    assert len(all_tx) >= 38
+
+    rules_resp = client.get("/transactions/rules").json()
+    assert len(rules_resp["rules"]) >= 11
+    assert len(rules_resp["versions"]) >= 1
+    assert rules_resp["versions"][0]["version_code"] == "2026.1"
+
+    # Run two distinct validations and verify reports summary counts
+    client.post("/transactions/DEMO-TXN-01-2/validate")  # CLEAR
+    client.post("/transactions/DEMO-TXN-02-3/validate")  # POTENTIALLY SUSPICIOUS
+    summary = client.get("/transactions/reports-summary").json()
+    assert summary["total_validations"] == 2
+    assert summary["outcomes"]["CLEAR"] == 1
+    assert summary["outcomes"]["POTENTIALLY SUSPICIOUS"] == 1
+    assert len(summary["by_payment_mode"]) >= 1
 
     app.dependency_overrides.clear()

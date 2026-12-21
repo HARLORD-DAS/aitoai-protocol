@@ -60,7 +60,7 @@ async def invoke_gemini_specialist(
         return None
 
     system_instruction = (
-        f"You are {agent_name} inside AIPG, a banking transaction intelligence decision-support prototype. "
+        f"You are {agent_name} inside National Indian Bank, a banking transaction intelligence decision-support prototype. "
         "Strict rules: Use ONLY the supplied transaction facts, history, and configured rules. "
         "Never invent bank-specific limits, regulatory caps, account history, or evidence. "
         "Never declare fraud based only on a high transaction amount. "

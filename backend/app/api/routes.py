@@ -6,9 +6,13 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from app.api.auth import require_authenticated_user
 from app.services.transaction_intelligence import (
     fetch_active_rules,
+    fetch_rule_versions,
+    fetch_user_profile,
     fetch_validation_history,
     fetch_validation_report_by_id,
+    get_all_transactions,
     get_amount_ranges,
+    get_reports_summary,
     get_transactions_by_range,
     run_four_agent_validation,
 )
@@ -50,7 +54,7 @@ router = APIRouter()
 async def health(test_connections: bool = Query(default=False)):
     return {
         "status": "ok",
-        "service": "AIPG API",
+        "service": "National Indian Bank API",
         "version": "2.0.0",
         "llm": await llm_status(test_connection=test_connections),
         "ml": get_ml_status(),
@@ -300,6 +304,21 @@ _TX_ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]{3,64}$")
 _RANGE_ID_PATTERN = re.compile(r"^\d{1,2}-\d{1,2}$")
 
 
+@router.get("/auth/profile")
+async def authenticated_user_profile(user: dict = Depends(require_authenticated_user)):
+    return await fetch_user_profile(
+        user_id=user.get("id", ""),
+        email=user.get("email", ""),
+        user_metadata=user.get("user_metadata"),
+        user_jwt=user.get("access_token"),
+    )
+
+
+@router.get("/transactions")
+async def all_demo_transactions(user: dict = Depends(require_authenticated_user)):
+    return await get_all_transactions(user_jwt=user.get("access_token"))
+
+
 @router.get("/transactions/ranges")
 async def transaction_ranges(user: dict = Depends(require_authenticated_user)):
     return await get_amount_ranges(user_jwt=user.get("access_token"))
@@ -367,7 +386,19 @@ async def get_transaction_validation_report(report_id: str, user: dict = Depends
     return report
 
 
+@router.get("/transactions/reports-summary")
+async def transaction_reports_summary(user: dict = Depends(require_authenticated_user)):
+    try:
+        return await get_reports_summary(
+            user_id=user.get("id", "authenticated-demo-user"),
+            user_jwt=user.get("access_token"),
+        )
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
 @router.get("/transactions/rules")
 async def banking_rules(user: dict = Depends(require_authenticated_user)):
     rules, source = await fetch_active_rules(user_jwt=user.get("access_token"))
-    return {"rules": rules, "source": source}
+    versions, _ = await fetch_rule_versions(user_jwt=user.get("access_token"))
+    return {"rules": rules, "versions": versions, "source": source}

@@ -39,7 +39,9 @@ async function requestWithAuth(path, token, options = {}, retryOnUnauthorized = 
 }
 
 export const api = {
+  getProfile: (token) => requestWithAuth("/auth/profile", token),
   getRanges: (token) => requestWithAuth("/transactions/ranges", token),
+  getAllTransactions: (token) => requestWithAuth("/transactions", token),
   getTransactions: (rangeId, token) => requestWithAuth(`/transactions/ranges/${rangeId}`, token),
   validateTransaction: (transactionId, token) =>
     requestWithAuth(`/transactions/${encodeURIComponent(transactionId)}/validate`, token, {
@@ -48,4 +50,6 @@ export const api = {
   getHistory: (token) => requestWithAuth("/transactions/history", token),
   getReport: (reportId, token) =>
     requestWithAuth(`/transactions/validations/${encodeURIComponent(reportId)}`, token),
+  getReportsSummary: (token) => requestWithAuth("/transactions/reports-summary", token),
+  getRules: (token) => requestWithAuth("/transactions/rules", token),
 };
