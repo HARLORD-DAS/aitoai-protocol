@@ -1,57 +1,21 @@
-import { useMemo, useState } from "react";
-import { ArrowLeft, ArrowRight, CheckCircle2, FileSearch, Filter, Loader2, Search } from "lucide-react";
+import { useState } from "react";
+import { ArrowLeft, ArrowRight, CheckCircle2, FileSearch, Filter, Loader2 } from "lucide-react";
 import { supabase } from "../lib/supabase";
 import { Icon3D, PaymentModeIcon3D } from "./Icons3D";
 import { formatDateTime, formatINR, outcomeClass } from "./ValidationReportView";
 
-export function DashboardRangesView({ ranges, loading, onOpenRange, userName }) {
-  const totalTx = useMemo(
-    () => ranges.reduce((acc, r) => acc + (r.transaction_count || 0), 0),
-    [ranges]
-  );
-
+export function DashboardRangesView({ ranges, loading, onOpenRange }) {
   return (
     <section className="fade-in-up">
-      <div className="glass-panel hero-panel">
-        <div className="hero-text">
-          <p className="eyebrow">NATIONAL INDIAN BANK · TRANSACTION INTELLIGENCE DASHBOARD</p>
-          <h1>Welcome, {userName}</h1>
-          <p className="muted">
-            Select any of the 19 transaction amount bands (₹1–2 lakh through ₹19–20 lakh) to review
-            all payment modes in a single combined table and execute individual four-agent validations.
-          </p>
-        </div>
-
-        <div className="hero-stats">
-          <div className="stat-chip">
-            <Icon3D name="amountRanges" size={28} />
-            <div>
-              <strong>19 Ranges</strong>
-              <span>₹1L – ₹20L bands</span>
-            </div>
-          </div>
-          <div className="stat-chip">
-            <Icon3D name="transactions" size={28} />
-            <div>
-              <strong>{totalTx} Records</strong>
-              <span>Fictional demo pool</span>
-            </div>
-          </div>
-        </div>
-      </div>
-
       <div className="glass-panel section-panel">
         <div className="list-heading">
           <div className="card-head-with-icon">
             <Icon3D name="dashboard" size={30} />
             <div>
-              <h2 className="section-title">Transaction Amount-Range Classification</h2>
-              <p className="muted">
-                Non-overlapping amount intervals (`min ≤ amount &lt; max`). Click a card to inspect transactions.
-              </p>
+              <h2 className="section-title">Transaction Amount Ranges</h2>
             </div>
           </div>
-          <span className="pill pill-neutral">19 sequential bands</span>
+          <span className="pill pill-neutral">19 bands</span>
         </div>
 
         {loading ? (
@@ -72,7 +36,7 @@ export function DashboardRangesView({ ranges, loading, onOpenRange, userName }) 
                   <strong>{r.label}</strong>
                   <small>
                     {r.transaction_count}{" "}
-                    {r.transaction_count === 1 ? "demo transaction" : "demo transactions"}
+                    {r.transaction_count === 1 ? "transaction" : "transactions"}
                   </small>
                 </div>
                 <ArrowRight size={17} className="range-arrow" />
@@ -86,10 +50,10 @@ export function DashboardRangesView({ ranges, loading, onOpenRange, userName }) 
 }
 
 const PROGRESS_STEPS = [
-  { key: "analysis", label: "Agent 1: Transaction Analysis" },
-  { key: "fraud", label: "Agent 2: Fraud Detection" },
-  { key: "compliance", label: "Agent 3: Banking Rules & Compliance" },
-  { key: "verification", label: "Agent 4: Independent Verification" },
+  { key: "analysis", label: "Transaction Analysis Agent" },
+  { key: "fraud", label: "Fraud Detection Agent" },
+  { key: "compliance", label: "Banking Rules & Compliance Agent" },
+  { key: "verification", label: "Independent Verification Agent" },
 ];
 
 export function TransactionsView({
@@ -104,28 +68,13 @@ export function TransactionsView({
   onValidate,
   onViewReport,
 }) {
-  const [search, setSearch] = useState("");
-
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    if (!q) return transactions;
-    return transactions.filter((t) => {
-      const id = (t.transaction_code || t.id || "").toLowerCase();
-      const sender = (t.sender_name || t.sender || "").toLowerCase();
-      const receiver = (t.receiver_name || t.receiver || "").toLowerCase();
-      const mode = (t.payment_mode || "").toLowerCase();
-      return id.includes(q) || sender.includes(q) || receiver.includes(q) || mode.includes(q);
-    });
-  }, [transactions, search]);
-
   return (
     <section className="fade-in-up">
       <div className="report-topbar-actions">
         <button type="button" className="back-link" onClick={onBackToDashboard}>
           <ArrowLeft size={16} />
-          Return to Amount-Range Dashboard
+          Amount Ranges
         </button>
-        <span className="demo-tag">Fictional Demonstration Records Only</span>
       </div>
 
       <div className="glass-panel section-panel">
@@ -133,12 +82,7 @@ export function TransactionsView({
           <div className="card-head-with-icon">
             <Icon3D name="transactions" size={32} />
             <div>
-              <p className="eyebrow">COMBINED TRANSACTION TABLE</p>
-              <h2>{selectedRange ? selectedRange.label : "All Amount Ranges (Combined View)"}</h2>
-              <p className="muted">
-                UPI, NEFT, Net Banking, IMPS, RTGS, and Account-to-Account appear in one unified table.
-                Click Validate on an individual row to run the four-agent workflow for that transaction only.
-              </p>
+              <h2>{selectedRange ? selectedRange.label : "Combined Transactions"}</h2>
             </div>
           </div>
 
@@ -156,7 +100,7 @@ export function TransactionsView({
                     if (match) onSelectRange(match);
                   }
                 }}
-                aria-label="Filter by amount range"
+                aria-label="Select amount range"
               >
                 <option value="all">All 19 Amount Ranges</option>
                 {ranges.map((r) => (
@@ -166,17 +110,6 @@ export function TransactionsView({
                 ))}
               </select>
             </label>
-
-            <label className="search-wrap">
-              <Search size={14} />
-              <input
-                type="search"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search ID, sender, receiver…"
-                aria-label="Search transactions"
-              />
-            </label>
           </div>
         </div>
 
@@ -185,8 +118,7 @@ export function TransactionsView({
             <div className="progress-head">
               <Loader2 size={18} className="spin" />
               <strong>
-                Running National Indian Bank Four-Agent Verification for{" "}
-                <span className="mono">{validatingId}</span>…
+                Validating <span className="mono">{validatingId}</span>…
               </strong>
             </div>
             <div className="progress-agents">
@@ -202,23 +134,23 @@ export function TransactionsView({
 
         {loading ? (
           <div className="empty-card">Loading transactions…</div>
-        ) : filtered.length === 0 ? (
-          <div className="empty-card">No matching transactions found in this selection.</div>
+        ) : transactions.length === 0 ? (
+          <div className="empty-card">No transactions in this range.</div>
         ) : (
           <div className="table-wrap">
             <table className="tx-table">
               <thead>
                 <tr>
                   <th>Transaction ID</th>
-                  <th>Customer / Sender</th>
-                  <th>Amount</th>
+                  <th>Sender / Customer</th>
+                  <th>Transaction Amount</th>
                   <th>Payment Mode</th>
                   <th>Receiver</th>
-                  <th>Action</th>
+                  <th>Validate</th>
                 </tr>
               </thead>
               <tbody>
-                {filtered.map((t) => {
+                {transactions.map((t) => {
                   const txId = t.transaction_code || t.id;
                   const existingReport = sessionReports[txId];
                   const isBusy = validatingId === txId;
@@ -226,7 +158,6 @@ export function TransactionsView({
                     <tr key={txId} className={isBusy ? "row-validating" : ""}>
                       <td>
                         <strong className="mono">{txId}</strong>
-                        <small>Fictional demo record</small>
                       </td>
                       <td>
                         <strong>{t.sender_name || t.sender}</strong>
@@ -283,20 +214,11 @@ export function TransactionsView({
 
 export function HistoryView({ history, loading, onOpenReport }) {
   const [outcomeFilter, setOutcomeFilter] = useState("ALL");
-  const [search, setSearch] = useState("");
 
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return history.filter((item) => {
-      if (outcomeFilter !== "ALL" && item.outcome !== outcomeFilter) return false;
-      if (!q) return true;
-      return (
-        (item.transaction_code || "").toLowerCase().includes(q) ||
-        (item.sender_name || "").toLowerCase().includes(q) ||
-        (item.payment_mode || "").toLowerCase().includes(q)
-      );
-    });
-  }, [history, outcomeFilter, search]);
+  const filtered =
+    outcomeFilter === "ALL"
+      ? history
+      : history.filter((item) => item.outcome === outcomeFilter);
 
   return (
     <section className="fade-in-up">
@@ -305,11 +227,7 @@ export function HistoryView({ history, loading, onOpenReport }) {
           <div className="card-head-with-icon">
             <Icon3D name="history" size={32} />
             <div>
-              <p className="eyebrow">NATIONAL INDIAN BANK · PERSISTED AUDIT TRAIL</p>
               <h2>Validation History</h2>
-              <p className="muted">
-                Previously validated transactions associated with your authenticated account.
-              </p>
             </div>
           </div>
 
@@ -327,28 +245,13 @@ export function HistoryView({ history, loading, onOpenReport }) {
                 <option value="NEEDS REVIEW">NEEDS REVIEW</option>
               </select>
             </label>
-
-            <label className="search-wrap">
-              <Search size={14} />
-              <input
-                type="search"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search transaction ID or mode…"
-                aria-label="Search validation history"
-              />
-            </label>
           </div>
         </div>
 
         {loading ? (
           <div className="empty-card">Loading validation history…</div>
         ) : filtered.length === 0 ? (
-          <div className="empty-card">
-            {history.length === 0
-              ? "No validations recorded yet. Select an amount range from the dashboard and validate a transaction."
-              : "No validation history records match the active filter."}
-          </div>
+          <div className="empty-card">No validation records found.</div>
         ) : (
           <div className="table-wrap">
             <table className="tx-table">
@@ -413,25 +316,21 @@ export function ReportsView({ summary, loading, onOpenReport }) {
           <div className="card-head-with-icon">
             <Icon3D name="reports" size={32} />
             <div>
-              <p className="eyebrow">NATIONAL INDIAN BANK · VALIDATION SUMMARIES</p>
-              <h2>Validation Reports Summary</h2>
-              <p className="muted">
-                Factual overview of completed four-agent validations and outcome distribution by payment mode.
-              </p>
+              <h2>Validation Reports</h2>
             </div>
           </div>
-          <span className="pill pill-neutral">{summary?.total_validations || 0} completed reports</span>
+          <span className="pill pill-neutral">{summary?.total_validations || 0} reports</span>
         </div>
 
         {loading ? (
-          <div className="empty-card">Loading validation reports summary…</div>
+          <div className="empty-card">Loading validation reports…</div>
         ) : (
           <>
             <div className="summary-kpi-grid">
               <div className="summary-kpi-card">
                 <Icon3D name="reports" size={28} />
                 <div>
-                  <span>Total Completed Validations</span>
+                  <span>Total Validations</span>
                   <strong>{summary?.total_validations || 0}</strong>
                 </div>
               </div>
@@ -461,7 +360,7 @@ export function ReportsView({ summary, loading, onOpenReport }) {
             <div className="reports-subblock">
               <h3>Breakdown by Payment Mode</h3>
               {byMode.length === 0 ? (
-                <div className="empty-card">No completed validations to summarize yet.</div>
+                <div className="empty-card">No completed validations yet.</div>
               ) : (
                 <div className="table-wrap">
                   <table className="tx-table">
@@ -472,7 +371,7 @@ export function ReportsView({ summary, loading, onOpenReport }) {
                         <th>Clear</th>
                         <th>Needs Review</th>
                         <th>Potentially Suspicious</th>
-                        <th>Combined Validated Volume</th>
+                        <th>Combined Volume</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -499,7 +398,7 @@ export function ReportsView({ summary, loading, onOpenReport }) {
 
             {recent.length > 0 && (
               <div className="reports-subblock">
-                <h3>Recent Completed Validation Reports</h3>
+                <h3>Recent Reports</h3>
                 <div className="table-wrap">
                   <table className="tx-table">
                     <thead>
@@ -574,7 +473,7 @@ export function SettingsView({ session, profile, rulesData, loadingRules, onProf
     if (error) {
       setProfileErr(error.message);
     } else {
-      setProfileMsg("Profile display name updated.");
+      setProfileMsg("Profile updated.");
       if (onProfileUpdated) onProfileUpdated(cleaned);
     }
     setSavingProfile(false);
@@ -590,9 +489,7 @@ export function SettingsView({ session, profile, rulesData, loadingRules, onProf
           <div className="card-head-with-icon">
             <Icon3D name="profile" size={32} />
             <div>
-              <p className="eyebrow">NATIONAL INDIAN BANK · OPERATOR PROFILE</p>
-              <h2>User Profile & Account Security</h2>
-              <p className="muted">Authenticated Supabase session details and profile preferences.</p>
+              <h2>User Profile</h2>
             </div>
           </div>
           <span className="pill pill-neutral">{profile?.role_name || "operator"}</span>
@@ -600,10 +497,10 @@ export function SettingsView({ session, profile, rulesData, loadingRules, onProf
 
         <div className="report-grid">
           <div className="info-card">
-            <h3>Authenticated Account Details</h3>
+            <h3>Account Details</h3>
             <dl className="detail-list">
               <div>
-                <dt>Institution</dt>
+                <dt>Bank</dt>
                 <dd>NATIONAL INDIAN BANK</dd>
               </div>
               <div>
@@ -655,20 +552,16 @@ export function SettingsView({ session, profile, rulesData, loadingRules, onProf
           <div className="card-head-with-icon">
             <Icon3D name="compliance" size={32} />
             <div>
-              <p className="eyebrow">CONFIGURABLE RULES ENGINE</p>
-              <h2>Active Banking Rules & Versions</h2>
-              <p className="muted">
-                RBI/NPCI baseline rules separated from bank-specific restrictions, with rule sources and effective dates.
-              </p>
+              <h2>Banking Rules & Versions</h2>
             </div>
           </div>
           <span className="pill pill-neutral">
-            Source: {rulesData?.source === "supabase" ? "Supabase DB" : "Baseline Rules"}
+            {rulesData?.source === "supabase" ? "Supabase DB" : "Baseline Rules"}
           </span>
         </div>
 
         {loadingRules ? (
-          <div className="empty-card">Loading banking rule configurations…</div>
+          <div className="empty-card">Loading banking rules…</div>
         ) : (
           <>
             {versions.length > 0 && (
@@ -677,7 +570,7 @@ export function SettingsView({ session, profile, rulesData, loadingRules, onProf
                   <div key={v.version_code} className="version-badge-card">
                     <strong>Version {v.version_code}</strong>
                     <span>{v.title}</span>
-                    <small>Effective from {v.effective_from}</small>
+                    <small>Effective {v.effective_from}</small>
                   </div>
                 ))}
               </div>

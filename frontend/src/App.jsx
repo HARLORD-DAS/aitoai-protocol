@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
-import { Clock3, LogOut, Menu, ShieldCheck, X } from "lucide-react";
+import { LayoutGrid, LogOut, Menu, ShieldCheck, X } from "lucide-react";
 import { AuthPages } from "./components/AuthPages";
 import { BrandLogo } from "./components/BrandLogo";
 import { Icon3D } from "./components/Icons3D";
+import { ModuleSelector } from "./components/ModuleSelector";
+import { SpreadsheetAnalytics } from "./components/SpreadsheetAnalytics";
 import { ValidationReportView } from "./components/ValidationReportView";
 import {
   DashboardRangesView,
@@ -14,7 +16,7 @@ import {
 import { supabase, supabaseConfigured } from "./lib/supabase";
 import { api, SessionExpiredError } from "./services/api";
 
-const NAV_ITEMS = [
+const TX_NAV_ITEMS = [
   { id: "dashboard", label: "Dashboard", icon: "dashboard" },
   { id: "transactions", label: "Transactions", icon: "transactions" },
   { id: "history", label: "Validation History", icon: "history" },
@@ -23,6 +25,7 @@ const NAV_ITEMS = [
 ];
 
 function Workspace({ session, onSessionExpired }) {
+  const [activeModule, setActiveModule] = useState(null); // null | "transactions" | "spreadsheet"
   const [activeNav, setActiveNav] = useState("dashboard"); // "dashboard" | "transactions" | "history" | "reports" | "settings"
   const [viewingReport, setViewingReport] = useState(false);
   const [reportReturnNav, setReportReturnNav] = useState("transactions");
@@ -38,7 +41,7 @@ function Workspace({ session, onSessionExpired }) {
   const [reportsSummary, setReportsSummary] = useState(null);
   const [rulesData, setRulesData] = useState(null);
 
-  const [loadingRanges, setLoadingRanges] = useState(true);
+  const [loadingRanges, setLoadingRanges] = useState(false);
   const [loadingTx, setLoadingTx] = useState(false);
   const [loadingHistory, setLoadingHistory] = useState(false);
   const [loadingSummary, setLoadingSummary] = useState(false);
@@ -50,7 +53,7 @@ function Workspace({ session, onSessionExpired }) {
     profile?.full_name ||
     session.user.user_metadata?.full_name ||
     session.user.email?.split("@")[0] ||
-    "Authorized Analyst";
+    "User";
 
   const handleApiError = useCallback(
     (err, fallbackMsg) => {
@@ -58,35 +61,53 @@ function Workspace({ session, onSessionExpired }) {
         onSessionExpired(err.message);
         return;
       }
-      setError(err?.message || fallbackMsg);
+      if (fallbackMsg) setError(err?.message || fallbackMsg);
     },
     [onSessionExpired]
   );
 
   useEffect(() => {
     let active = true;
-    setLoadingRanges(true);
+    api
+      .getProfile(session.access_token)
+      .then((userProf) => {
+        if (active && userProf) setProfile(userProf);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [session.access_token]);
 
-    Promise.all([
-      api.getRanges(session.access_token),
-      api.getProfile(session.access_token).catch(() => null),
-    ])
-      .then(([rangeList, userProf]) => {
-        if (!active) return;
-        setRanges(rangeList);
-        if (userProf) setProfile(userProf);
+  useEffect(() => {
+    if (activeModule !== "transactions" || ranges.length > 0) return;
+    let active = true;
+    setLoadingRanges(true);
+    api
+      .getRanges(session.access_token)
+      .then((rangeList) => {
+        if (active) setRanges(rangeList);
       })
       .catch((err) => {
-        if (active) handleApiError(err, "Unable to load National Indian Bank workspace data.");
+        if (active) handleApiError(err, "Unable to load amount ranges.");
       })
       .finally(() => {
         if (active) setLoadingRanges(false);
       });
-
     return () => {
       active = false;
     };
-  }, [session.access_token, handleApiError]);
+  }, [activeModule, ranges.length, session.access_token, handleApiError]);
+
+  function openModule(mod) {
+    setError("");
+    setViewingReport(false);
+    setMobileNavOpen(false);
+    setActiveModule(mod);
+    if (mod === "transactions") {
+      setActiveNav("dashboard");
+    }
+  }
 
   async function openRange(range) {
     setError("");
@@ -140,7 +161,7 @@ function Workspace({ session, onSessionExpired }) {
         const sum = await api.getReportsSummary(session.access_token);
         setReportsSummary(sum);
       } catch (err) {
-        handleApiError(err, "Unable to load validation reports summary.");
+        handleApiError(err, "Unable to load validation reports.");
       } finally {
         setLoadingSummary(false);
       }
@@ -150,7 +171,7 @@ function Workspace({ session, onSessionExpired }) {
         const r = await api.getRules(session.access_token);
         setRulesData(r);
       } catch (err) {
-        handleApiError(err, "Unable to load banking rules configuration.");
+        handleApiError(err, "Unable to load banking rules.");
       } finally {
         setLoadingRules(false);
       }
@@ -182,7 +203,7 @@ function Workspace({ session, onSessionExpired }) {
       setReportReturnNav(fromNav);
       setViewingReport(true);
     } catch (err) {
-      handleApiError(err, "Unable to load saved validation report.");
+      handleApiError(err, "Unable to load validation report.");
     }
   }
 
@@ -196,86 +217,120 @@ function Workspace({ session, onSessionExpired }) {
       <div className="dashboard-bg-overlay" aria-hidden="true" />
 
       <div className="dashboard-layout">
-        <aside className={`sidebar ${mobileNavOpen ? "sidebar-open" : ""}`}>
-          <div className="sidebar-brand">
-            <BrandLogo size="md" surface="navy" />
-            <div>
-              <strong>NATIONAL INDIAN BANK</strong>
-              <span>Transaction Intelligence</span>
-            </div>
-            <button
-              type="button"
-              className="mobile-close-btn"
-              onClick={() => setMobileNavOpen(false)}
-              aria-label="Close navigation menu"
-            >
-              <X size={18} />
-            </button>
-          </div>
-
-          <div className="sidebar-section-label">WORKSPACE NAVIGATION</div>
-          <nav className="sidebar-nav" aria-label="Dashboard navigation">
-            {NAV_ITEMS.map((item) => {
-              const isSelected = !viewingReport
-                ? activeNav === item.id
-                : reportReturnNav === item.id;
-              return (
+        {activeModule === "transactions" && (
+          <>
+            <aside className={`sidebar ${mobileNavOpen ? "sidebar-open" : ""}`}>
+              <div className="sidebar-brand">
+                <BrandLogo size="md" surface="navy" />
+                <div>
+                  <strong>NATIONAL INDIAN BANK</strong>
+                </div>
                 <button
-                  key={item.id}
                   type="button"
-                  className={`sidebar-link ${isSelected ? "active" : ""}`}
-                  onClick={() => handleNavSelect(item.id)}
+                  className="mobile-close-btn"
+                  onClick={() => setMobileNavOpen(false)}
+                  aria-label="Close navigation menu"
                 >
-                  <Icon3D name={item.icon} size={24} />
-                  <span>{item.label}</span>
+                  <X size={18} />
                 </button>
-              );
-            })}
-          </nav>
-
-          <div className="sidebar-footer">
-            <div className="sidebar-profile-card">
-              <Icon3D name="profile" size={34} />
-              <div className="sidebar-profile-info">
-                <strong>{displayName}</strong>
-                <span>{session.user.email}</span>
               </div>
-            </div>
-            <button
-              type="button"
-              className="sidebar-logout-btn"
-              onClick={() => supabase.auth.signOut()}
-            >
-              <LogOut size={15} />
-              Sign Out
-            </button>
-          </div>
-        </aside>
 
-        {mobileNavOpen && (
-          <div
-            className="sidebar-scrim"
-            onClick={() => setMobileNavOpen(false)}
-            aria-hidden="true"
-          />
+              <nav className="sidebar-nav" aria-label="Transaction Intelligence navigation">
+                <button
+                  type="button"
+                  className="sidebar-link"
+                  onClick={() => openModule(null)}
+                >
+                  <LayoutGrid size={20} />
+                  <span>Modules</span>
+                </button>
+                {TX_NAV_ITEMS.map((item) => {
+                  const isSelected = !viewingReport
+                    ? activeNav === item.id
+                    : reportReturnNav === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      className={`sidebar-link ${isSelected ? "active" : ""}`}
+                      onClick={() => handleNavSelect(item.id)}
+                    >
+                      <Icon3D name={item.icon} size={24} />
+                      <span>{item.label}</span>
+                    </button>
+                  );
+                })}
+              </nav>
+
+              <div className="sidebar-footer">
+                <div className="sidebar-profile-card">
+                  <Icon3D name="profile" size={34} />
+                  <div className="sidebar-profile-info">
+                    <strong>{displayName}</strong>
+                    <span>{session.user.email}</span>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="sidebar-logout-btn"
+                  onClick={() => supabase.auth.signOut()}
+                >
+                  <LogOut size={15} />
+                  Sign Out
+                </button>
+              </div>
+            </aside>
+
+            {mobileNavOpen && (
+              <div
+                className="sidebar-scrim"
+                onClick={() => setMobileNavOpen(false)}
+                aria-hidden="true"
+              />
+            )}
+          </>
         )}
 
         <div className="main-column">
           <header className="topbar">
             <div className="topbar-left">
+              {activeModule === "transactions" && (
+                <button
+                  type="button"
+                  className="mobile-menu-btn"
+                  onClick={() => setMobileNavOpen(true)}
+                  aria-label="Open navigation menu"
+                >
+                  <Menu size={20} />
+                </button>
+              )}
               <button
                 type="button"
-                className="mobile-menu-btn"
-                onClick={() => setMobileNavOpen(true)}
-                aria-label="Open navigation menu"
+                className="topbar-brand-btn"
+                onClick={() => openModule(null)}
               >
-                <Menu size={20} />
-              </button>
-              <BrandLogo size="sm" surface="navy" />
-              <div className="topbar-title">
+                <BrandLogo size="sm" surface="navy" />
                 <strong>NATIONAL INDIAN BANK</strong>
-                <span>AI-Powered Banking Transaction Intelligence</span>
-              </div>
+              </button>
+
+              {activeModule !== null && (
+                <div className="module-switcher">
+                  <button
+                    type="button"
+                    className={`module-switch-pill ${activeModule === "transactions" ? "active" : ""}`}
+                    onClick={() => openModule("transactions")}
+                  >
+                    Transaction Intelligence
+                  </button>
+                  <button
+                    type="button"
+                    className={`module-switch-pill ${activeModule === "spreadsheet" ? "active" : ""}`}
+                    onClick={() => openModule("spreadsheet")}
+                  >
+                    Spreadsheet Analytics
+                  </button>
+                </div>
+              )}
             </div>
 
             <div className="topbar-right">
@@ -283,15 +338,10 @@ function Workspace({ session, onSessionExpired }) {
                 <ShieldCheck size={15} />
                 Authenticated
               </div>
-              <button
-                type="button"
-                className="header-profile-pill"
-                onClick={() => handleNavSelect("settings")}
-                title="View user profile and settings"
-              >
+              <div className="header-profile-pill">
                 <Icon3D name="profile" size={24} />
                 <span>{displayName}</span>
-              </button>
+              </div>
               <button
                 className="logout"
                 type="button"
@@ -310,76 +360,80 @@ function Workspace({ session, onSessionExpired }) {
               </p>
             )}
 
-            {viewingReport && activeReport ? (
-              <ValidationReportView
-                report={activeReport}
-                backLabel={
-                  reportReturnNav === "history"
-                    ? "Back to Validation History"
-                    : reportReturnNav === "reports"
-                      ? "Back to Reports"
-                      : `Back to ${selectedRange?.label || "Transactions"}`
-                }
-                onBack={() => setViewingReport(false)}
-              />
-            ) : activeNav === "dashboard" ? (
-              <DashboardRangesView
-                ranges={ranges}
-                loading={loadingRanges}
-                onOpenRange={openRange}
-                userName={displayName}
-              />
-            ) : activeNav === "transactions" ? (
-              <TransactionsView
-                ranges={ranges}
-                selectedRange={selectedRange}
-                transactions={transactions}
-                loading={loadingTx}
-                validatingId={validatingId}
-                sessionReports={sessionReports}
-                onSelectRange={openRange}
-                onBackToDashboard={() => {
-                  setSelectedRange(null);
-                  setActiveNav("dashboard");
-                }}
-                onValidate={validateOne}
-                onViewReport={(rep) => {
-                  setActiveReport(rep);
-                  setReportReturnNav("transactions");
-                  setViewingReport(true);
-                }}
-              />
-            ) : activeNav === "history" ? (
-              <HistoryView
-                history={history}
-                loading={loadingHistory}
-                onOpenReport={(id) => openSavedReport(id, "history")}
-              />
-            ) : activeNav === "reports" ? (
-              <ReportsView
-                summary={reportsSummary}
-                loading={loadingSummary}
-                onOpenReport={(id) => openSavedReport(id, "reports")}
-              />
-            ) : (
-              <SettingsView
-                session={session}
-                profile={profile}
-                rulesData={rulesData}
-                loadingRules={loadingRules}
-                onProfileUpdated={(newName) =>
-                  setProfile((prev) => ({ ...(prev || {}), full_name: newName }))
-                }
-              />
+            {activeModule === null && <ModuleSelector onSelectModule={openModule} />}
+
+            {activeModule === "transactions" && (
+              <>
+                {viewingReport && activeReport ? (
+                  <ValidationReportView
+                    report={activeReport}
+                    backLabel={
+                      reportReturnNav === "history"
+                        ? "Back to Validation History"
+                        : reportReturnNav === "reports"
+                          ? "Back to Reports"
+                          : `Back to ${selectedRange?.label || "Transactions"}`
+                    }
+                    onBack={() => setViewingReport(false)}
+                  />
+                ) : activeNav === "dashboard" ? (
+                  <DashboardRangesView
+                    ranges={ranges}
+                    loading={loadingRanges}
+                    onOpenRange={openRange}
+                  />
+                ) : activeNav === "transactions" ? (
+                  <TransactionsView
+                    ranges={ranges}
+                    selectedRange={selectedRange}
+                    transactions={transactions}
+                    loading={loadingTx}
+                    validatingId={validatingId}
+                    sessionReports={sessionReports}
+                    onSelectRange={openRange}
+                    onBackToDashboard={() => {
+                      setSelectedRange(null);
+                      setActiveNav("dashboard");
+                    }}
+                    onValidate={validateOne}
+                    onViewReport={(rep) => {
+                      setActiveReport(rep);
+                      setReportReturnNav("transactions");
+                      setViewingReport(true);
+                    }}
+                  />
+                ) : activeNav === "history" ? (
+                  <HistoryView
+                    history={history}
+                    loading={loadingHistory}
+                    onOpenReport={(id) => openSavedReport(id, "history")}
+                  />
+                ) : activeNav === "reports" ? (
+                  <ReportsView
+                    summary={reportsSummary}
+                    loading={loadingSummary}
+                    onOpenReport={(id) => openSavedReport(id, "reports")}
+                  />
+                ) : (
+                  <SettingsView
+                    session={session}
+                    profile={profile}
+                    rulesData={rulesData}
+                    loadingRules={loadingRules}
+                    onProfileUpdated={(newName) =>
+                      setProfile((prev) => ({ ...(prev || {}), full_name: newName }))
+                    }
+                  />
+                )}
+              </>
             )}
 
-            <footer className="glass-panel page-foot">
-              <Clock3 size={14} />
-              <span>
-                NATIONAL INDIAN BANK · Fictional demonstration transactions only. This decision-support
-                platform never approves, rejects, blocks, or executes real banking payments.
-              </span>
-            </footer>
+            {activeModule === "spreadsheet" && (
+              <SpreadsheetAnalytics
+                token={session.access_token}
+                onApiError={handleApiError}
+              />
+            )}
           </main>
         </div>
       </div>
@@ -432,7 +486,7 @@ export default function App() {
           <BrandLogo size="lg" surface="navy" />
           <h1>NATIONAL INDIAN BANK</h1>
           <p className="muted">
-            Supabase setup required: add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY to frontend/.env.
+            Configure VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY in frontend/.env.
           </p>
         </section>
       </main>
@@ -444,9 +498,7 @@ export default function App() {
       <main className="loading-screen" role="status" aria-live="polite">
         <div className="loading-card">
           <BrandLogo size="lg" surface="navy" />
-          <p className="eyebrow">NATIONAL INDIAN BANK</p>
-          <h2>Verifying Secure Session…</h2>
-          <p className="muted">Initializing four-agent banking transaction intelligence workspace.</p>
+          <h2>NATIONAL INDIAN BANK</h2>
         </div>
       </main>
     );

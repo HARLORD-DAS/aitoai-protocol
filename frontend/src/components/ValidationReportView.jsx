@@ -55,7 +55,6 @@ export function ValidationReportView({ report, backLabel, onBack }) {
           <ArrowLeft size={16} />
           {backLabel}
         </button>
-        <span className="demo-tag">Fictional Demonstration Report</span>
       </div>
 
       <div className="glass-panel report-header-card">
@@ -284,8 +283,6 @@ export function ValidationReportView({ report, backLabel, onBack }) {
           ))}
         </div>
       </section>
-
-      <p className="glass-panel disclaimer">{report.disclaimer}</p>
     </section>
   );
 }

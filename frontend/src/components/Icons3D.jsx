@@ -187,6 +187,18 @@ export function Icon3D({ name, size = 32, className = "" }) {
           </g>
         );
 
+      case "spreadsheet":
+        return (
+          <g filter={`url(#${shadowId})`}>
+            <rect x="6" y="6" width="36" height="36" rx="6" fill={`url(#${navyGrad})`} />
+            <rect x="10" y="10" width="28" height="7" rx="2" fill={`url(#${orangeGrad})`} />
+            <rect x="10" y="20" width="12" height="7" rx="2" fill={`url(#${blueGrad})`} />
+            <rect x="25" y="20" width="13" height="7" rx="2" fill={`url(#${silverGrad})`} opacity="0.88" />
+            <rect x="10" y="30" width="12" height="7" rx="2" fill={`url(#${silverGrad})`} opacity="0.88" />
+            <rect x="25" y="30" width="13" height="7" rx="2" fill={`url(#${blueGrad})`} />
+          </g>
+        );
+
       case "settings":
       default:
         return (

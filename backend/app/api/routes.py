@@ -1,7 +1,9 @@
 from datetime import datetime, timezone
+from pathlib import Path
 import re
+from typing import Any
 from uuid import UUID, uuid4
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Body, Depends, File, HTTPException, Query, Response, UploadFile
 
 from app.api.auth import require_authenticated_user
 from app.services.transaction_intelligence import (
@@ -46,6 +48,20 @@ from app.services.repository import (
 )
 from app.services.simulator import run_simulation
 from app.services.supabase_client import get_supabase_status
+from app.spreadsheet.agents import run_spreadsheet_four_agent_analysis
+from app.spreadsheet.exporter import build_analysis_report_html, build_corrected_spreadsheet
+from app.spreadsheet.parser import SpreadsheetParseError, parse_spreadsheet
+from app.spreadsheet.store import (
+    apply_user_corrections,
+    delete_user_dataset,
+    fetch_dataset_full,
+    fetch_latest_report_for_dataset,
+    fetch_spreadsheet_report,
+    list_user_datasets,
+    save_spreadsheet_report,
+    save_uploaded_dataset,
+    update_dataset_status,
+)
 
 router = APIRouter()
 
@@ -402,3 +418,235 @@ async def banking_rules(user: dict = Depends(require_authenticated_user)):
     rules, source = await fetch_active_rules(user_jwt=user.get("access_token"))
     versions, _ = await fetch_rule_versions(user_jwt=user.get("access_token"))
     return {"rules": rules, "versions": versions, "source": source}
+
+
+# ---------------------------------------------------------------------------
+# Module 2: Independent Spreadsheet Analytics Endpoints
+# ---------------------------------------------------------------------------
+
+
+def _validate_uuid_or_400(raw_id: str, label: str = "identifier") -> str:
+    try:
+        UUID(raw_id)
+        return raw_id
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=f"Invalid {label}.") from exc
+
+
+@router.post("/spreadsheet/upload")
+async def upload_spreadsheet(
+    file: UploadFile = File(...),
+    user: dict = Depends(require_authenticated_user),
+):
+    content = await file.read()
+    try:
+        parsed = parse_spreadsheet(file.filename or "", content)
+    except SpreadsheetParseError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    try:
+        return await save_uploaded_dataset(
+            user_id=user.get("id", "authenticated-demo-user"),
+            user_jwt=user.get("access_token"),
+            parsed=parsed,
+            original_bytes=content,
+        )
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+@router.post("/spreadsheet/datasets/{dataset_id}/analyze")
+async def analyze_spreadsheet_dataset(
+    dataset_id: str,
+    user: dict = Depends(require_authenticated_user),
+):
+    _validate_uuid_or_400(dataset_id, "dataset identifier")
+    uid = user.get("id", "authenticated-demo-user")
+    jwt = user.get("access_token")
+
+    dataset, _ = await fetch_dataset_full(dataset_id, uid, jwt)
+    if not dataset:
+        raise HTTPException(status_code=404, detail="Spreadsheet dataset not found.")
+
+    await update_dataset_status(dataset_id, uid, jwt, "analyzing")
+    try:
+        analysis = await run_spreadsheet_four_agent_analysis(dataset)
+        return await save_spreadsheet_report(user_id=uid, user_jwt=jwt, analysis=analysis)
+    except Exception as exc:
+        await update_dataset_status(dataset_id, uid, jwt, "failed")
+        raise HTTPException(status_code=500, detail=f"Spreadsheet analysis failed: {exc}") from exc
+
+
+@router.get("/spreadsheet/datasets")
+async def list_spreadsheet_datasets(user: dict = Depends(require_authenticated_user)):
+    try:
+        return await list_user_datasets(
+            user_id=user.get("id", "authenticated-demo-user"),
+            user_jwt=user.get("access_token"),
+        )
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+@router.get("/spreadsheet/datasets/{dataset_id}")
+async def get_spreadsheet_dataset(dataset_id: str, user: dict = Depends(require_authenticated_user)):
+    _validate_uuid_or_400(dataset_id, "dataset identifier")
+    uid = user.get("id", "authenticated-demo-user")
+    jwt = user.get("access_token")
+
+    dataset, _ = await fetch_dataset_full(dataset_id, uid, jwt)
+    if not dataset:
+        raise HTTPException(status_code=404, detail="Spreadsheet dataset not found.")
+
+    latest_report = await fetch_latest_report_for_dataset(dataset_id, uid, jwt)
+    return {
+        "id": dataset["id"],
+        "file_name": dataset["file_name"],
+        "file_format": dataset["file_format"],
+        "file_size_bytes": dataset["file_size_bytes"],
+        "sheet_names": dataset.get("sheet_names") or [],
+        "total_rows": dataset.get("total_rows", 0),
+        "total_columns": dataset.get("total_columns", 0),
+        "analysis_status": dataset.get("analysis_status", "uploaded"),
+        "uploaded_at": dataset.get("uploaded_at"),
+        "preview_data": dataset.get("preview_data") or {},
+        "latest_report": latest_report,
+    }
+
+
+@router.delete("/spreadsheet/datasets/{dataset_id}")
+async def remove_spreadsheet_dataset(dataset_id: str, user: dict = Depends(require_authenticated_user)):
+    _validate_uuid_or_400(dataset_id, "dataset identifier")
+    deleted = await delete_user_dataset(
+        dataset_id=dataset_id,
+        user_id=user.get("id", "authenticated-demo-user"),
+        user_jwt=user.get("access_token"),
+    )
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Spreadsheet dataset not found.")
+    return {"deleted": True, "id": dataset_id}
+
+
+@router.get("/spreadsheet/reports/{report_id}")
+async def get_spreadsheet_analysis_report(report_id: str, user: dict = Depends(require_authenticated_user)):
+    _validate_uuid_or_400(report_id, "report identifier")
+    report = await fetch_spreadsheet_report(
+        report_id=report_id,
+        user_id=user.get("id", "authenticated-demo-user"),
+        user_jwt=user.get("access_token"),
+    )
+    if not report:
+        raise HTTPException(status_code=404, detail="Spreadsheet analysis report not found.")
+    return report
+
+
+@router.post("/spreadsheet/reports/{report_id}/corrections")
+async def save_spreadsheet_corrections(
+    report_id: str,
+    payload: dict[str, Any] = Body(...),
+    user: dict = Depends(require_authenticated_user),
+):
+    _validate_uuid_or_400(report_id, "report identifier")
+    decisions = payload.get("decisions")
+    if not isinstance(decisions, list):
+        raise HTTPException(status_code=422, detail="Correction decisions must be a list.")
+
+    updated = await apply_user_corrections(
+        report_id=report_id,
+        user_id=user.get("id", "authenticated-demo-user"),
+        user_jwt=user.get("access_token"),
+        decisions=decisions,
+    )
+    if not updated:
+        raise HTTPException(status_code=404, detail="Spreadsheet analysis report not found.")
+    return updated
+
+
+@router.get("/spreadsheet/datasets/{dataset_id}/download-original")
+async def download_original_spreadsheet(dataset_id: str, user: dict = Depends(require_authenticated_user)):
+    _validate_uuid_or_400(dataset_id, "dataset identifier")
+    dataset, orig_bytes = await fetch_dataset_full(
+        dataset_id,
+        user.get("id", "authenticated-demo-user"),
+        user.get("access_token"),
+    )
+    if not dataset:
+        raise HTTPException(status_code=404, detail="Spreadsheet dataset not found.")
+
+    if orig_bytes is None:
+        # Rebuild from stored workbook_data if binary storage object is unavailable
+        orig_bytes, out_name, media = build_corrected_spreadsheet(
+            file_name=dataset["file_name"],
+            file_format=dataset["file_format"],
+            original_bytes=None,
+            workbook_data=dataset.get("workbook_data") or {},
+            issues=[],
+        )
+    else:
+        out_name = Path(dataset["file_name"]).name
+        ext = dataset["file_format"]
+        media = (
+            "text/csv"
+            if ext == "csv"
+            else (
+                "application/vnd.ms-excel"
+                if ext == "xls"
+                else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+            )
+        )
+
+    safe_name = Path(out_name).name.replace('"', "")
+    return Response(
+        content=orig_bytes,
+        media_type=media,
+        headers={"Content-Disposition": f'attachment; filename="{safe_name}"'},
+    )
+
+
+@router.get("/spreadsheet/reports/{report_id}/download-corrected")
+async def download_corrected_spreadsheet(report_id: str, user: dict = Depends(require_authenticated_user)):
+    _validate_uuid_or_400(report_id, "report identifier")
+    uid = user.get("id", "authenticated-demo-user")
+    jwt = user.get("access_token")
+
+    report = await fetch_spreadsheet_report(report_id, uid, jwt)
+    if not report:
+        raise HTTPException(status_code=404, detail="Spreadsheet analysis report not found.")
+
+    dataset, orig_bytes = await fetch_dataset_full(report["dataset_id"], uid, jwt)
+    if not dataset:
+        raise HTTPException(status_code=404, detail="Spreadsheet dataset not found.")
+
+    out_bytes, out_name, media = build_corrected_spreadsheet(
+        file_name=dataset["file_name"],
+        file_format=dataset["file_format"],
+        original_bytes=orig_bytes,
+        workbook_data=dataset.get("workbook_data") or {},
+        issues=report.get("issues") or [],
+    )
+    safe_name = Path(out_name).name.replace('"', "")
+    return Response(
+        content=out_bytes,
+        media_type=media,
+        headers={"Content-Disposition": f'attachment; filename="{safe_name}"'},
+    )
+
+
+@router.get("/spreadsheet/reports/{report_id}/download-report")
+async def download_spreadsheet_report_file(report_id: str, user: dict = Depends(require_authenticated_user)):
+    _validate_uuid_or_400(report_id, "report identifier")
+    report = await fetch_spreadsheet_report(
+        report_id=report_id,
+        user_id=user.get("id", "authenticated-demo-user"),
+        user_jwt=user.get("access_token"),
+    )
+    if not report:
+        raise HTTPException(status_code=404, detail="Spreadsheet analysis report not found.")
+
+    html_bytes, out_name = build_analysis_report_html(report)
+    safe_name = Path(out_name).name.replace('"', "")
+    return Response(
+        content=html_bytes,
+        media_type="text/html; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{safe_name}"'},
+    )
